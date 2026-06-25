@@ -372,13 +372,16 @@ Effect sizes are computed as Cohen's~$d$.
 
 Table~\ref{tab:track_a_results} summarises \fipak{} for each detector at the
 default 30\,s window size.
+At this window size OCSVM leads ($0.549$), with IF, ZScore, LOF, and Ensemble
+in a tight cluster ($0.527$--$0.545$); ECOD scores $0.399$---lower because its
+advantage is strongest at $W=5$\,s.
 Fig.~\ref{fig:window_sensitivity} (left panel) shows \fipa{} as a function of
 window size.
 
 \input{../results/tables/table_track_a.tex}
 
-\textbf{ECOD leads on SKAB.}
-ECOD achieves the highest mean \fipa{} across window sizes ($0.604$,
+\textbf{ECOD leads on mean \fipa{} across window sizes.}
+ECOD achieves the highest mean \fipa{} across all four window sizes ($0.604$,
 peaking at $0.684$ for $W=5$\,s), ahead of the next-best classical detectors
 (ZScore: $0.542$, OCSVM: $0.539$).
 The Friedman test confirms significant inter-detector performance variation
