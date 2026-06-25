@@ -79,7 +79,10 @@ def power_analysis(
         power=power,
         alternative="two-sided",
     )
-    return int(np.ceil(n))
+    n_val = float(np.ravel([n])[0])
+    if not np.isfinite(n_val):
+        raise ValueError("Power analysis did not converge to a finite solution.")
+    return int(np.ceil(n_val))
 
 
 # ---------------------------------------------------------------------------

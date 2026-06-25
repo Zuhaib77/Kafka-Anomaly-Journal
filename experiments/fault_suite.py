@@ -48,7 +48,7 @@ logging.basicConfig(
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-BOOTSTRAP_SERVERS = "localhost:9092,localhost:9093,localhost:9094"
+BOOTSTRAP_SERVERS = "localhost:9094,localhost:9095,localhost:9096"
 TOPIC = "iiot-sensor-windows"
 N_MONITOR_SECONDS = 120
 RESULTS_CSV = _PROJECT_ROOT / "results" / "tables" / "fault_injection.csv"
@@ -367,35 +367,47 @@ def inject_s2_controller_kill(
     return recovery_time_s, healthy
 
 
-def inject_s3_netem(
+def inject_s3_network_partition(
     broker_name: str = "kafka-2",
-    delay: str = "200ms",
-    loss: str = "5%",
-    duration: float = N_MONITOR_SECONDS,
+    duration: float = 30.0,
     dry_run: bool = False,
 ) -> Tuple[float, bool]:
     """
-    S3: Apply tc netem delay+loss on broker_name's network interface,
-    hold for `duration` seconds, then remove the rules.
+    S3: Disconnect broker from the Docker network for `duration` seconds,
+    then reconnect.  Simulates a network partition without requiring sudo/tc.
 
     Returns
     -------
-    (partition_duration_s, True)  -- broker never killed so always recoverable
+    (partition_duration_s, True)  -- broker always recoverable via reconnect
     """
-    log.info("S3: applying netem delay=%s loss=%s on %s", delay, loss, broker_name)
+    # Determine which Docker network the broker is on
+    try:
+        res = _run(["docker", "inspect", "-f",
+                    "{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}",
+                    broker_name])
+        docker_network = res.stdout.strip().split()[0]
+    except Exception:
+        docker_network = "kafka-iiot-journal_kafka-net"
+
     inject_ts = time.monotonic()
+    log.info("S3: disconnecting %s from network %s for %.0fs",
+             broker_name, docker_network, duration)
     if not dry_run:
-        _apply_netem(broker_name, delay=delay, loss=loss)
+        _run(["docker", "network", "disconnect", docker_network, broker_name],
+             check=False)
 
     hold = duration if not dry_run else 2.0
-    log.info("S3: holding partition for %.0fs", hold)
+    log.info("S3: partition active for %.0fs", hold)
     time.sleep(hold)
 
+    log.info("S3: reconnecting %s to network %s", broker_name, docker_network)
     if not dry_run:
-        _remove_netem(broker_name)
-    log.info("S3: netem removed from %s", broker_name)
+        _run(["docker", "network", "connect", docker_network, broker_name],
+             check=False)
+        wait_for_health(timeout=180)
 
     elapsed = time.monotonic() - inject_ts
+    log.info("S3: partition resolved in %.1fs", elapsed)
     return elapsed, True
 
 
@@ -491,11 +503,9 @@ def run_trial(
             broker_name="kafka-1", dry_run=dry_run
         )
     elif scenario == "S3":
-        recovery_time_s, healthy = inject_s3_netem(
+        recovery_time_s, healthy = inject_s3_network_partition(
             broker_name="kafka-2",
-            delay="200ms",
-            loss="5%",
-            duration=N_MONITOR_SECONDS,
+            duration=30.0,
             dry_run=dry_run,
         )
     else:

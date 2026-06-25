@@ -168,7 +168,7 @@ def compute_all_metrics(
         "recall_pak": float(r_pak),
         "roc_auc": roc_auc,
         "pr_auc": pr_auc,
-        "threshold_used": float(threshold),
+        "threshold_used": float(np.ravel([threshold])[0]),
     }
 
 

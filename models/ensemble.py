@@ -45,11 +45,20 @@ class EnsembleDetector(AnomalyDetector):
     def fit(self, X: np.ndarray) -> "EnsembleDetector":
         if not self._detectors:
             raise ValueError("No detectors added to ensemble.")
-        # Ensemble assumes individual detectors are already fitted.
-        # Just validate and set metadata.
         self.n_features_in_ = X.shape[1]
         if self._weights is None:
             self._weights = [1.0] * len(self._detectors)
+
+        # Store per-component score statistics so that score_samples() can
+        # normalise consistently regardless of batch size.
+        self._score_stats: list[tuple[float, float]] = []
+        for det in self._detectors:
+            try:
+                s = det.score_samples(X)
+                self._score_stats.append((float(s.min()), float(s.max())))
+            except Exception:
+                self._score_stats.append((0.0, 1.0))
+
         self._is_fitted = True
         self.set_threshold_percentile(X)
         return self
@@ -59,15 +68,21 @@ class EnsembleDetector(AnomalyDetector):
         X = np.asarray(X, dtype=np.float32)
 
         all_scores = []
-        for det in self._detectors:
+        stats = getattr(self, "_score_stats", None)
+
+        for i, det in enumerate(self._detectors):
             try:
                 s = det.score_samples(X)
-                # Min-max normalise to [0, 1]
-                mn, mx = s.min(), s.max()
-                if mx - mn > 1e-9:
-                    s = (s - mn) / (mx - mn)
+                # Normalise to [0, 1] using stored training-time stats so the
+                # scale is consistent between threshold calibration and evaluation.
+                if stats and i < len(stats):
+                    mn, mx = stats[i]
                 else:
-                    s = np.zeros_like(s)
+                    mn, mx = s.min(), s.max()
+                if mx - mn > 1e-9:
+                    s = np.clip((s - mn) / (mx - mn), 0.0, 1.0)
+                else:
+                    s = np.full_like(s, 0.5)
                 all_scores.append(s)
             except Exception:
                 continue
@@ -94,6 +109,57 @@ class EnsembleDetector(AnomalyDetector):
         scores = self.score_samples(X)
         return (scores >= self.threshold_).astype(int)
 
+    # ── Persistence ───────────────────────────────────────────────────────
+
+    def save(self, path: str | Path) -> None:
+        """Save a lightweight spec file (component paths + threshold).
+
+        Does NOT embed the full component model weights; those stay in their
+        own .pkl files.  Loading is therefore very fast and the ensemble file
+        stays small.
+        """
+        import pickle as _pickle
+
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "type":          "ensemble",
+            "component_paths": [str(getattr(d, "_saved_path", "")) for d in self._detectors],
+            "weights":       self._weights,
+            "mode":          self.mode,
+            "threshold_":    self.threshold_,
+            "n_features_in_": self.n_features_in_,
+            "_score_stats":  getattr(self, "_score_stats", None),
+        }
+        with open(path, "wb") as fh:
+            _pickle.dump(payload, fh)
+
+    @classmethod
+    def load(cls, path: str | Path) -> "EnsembleDetector":
+        import pickle as _pickle
+
+        with open(Path(path), "rb") as fh:
+            payload = _pickle.load(fh)
+
+        if not isinstance(payload, dict) or payload.get("type") != "ensemble":
+            raise ValueError(f"Not an ensemble spec file: {path}")
+
+        detectors = []
+        for cp in payload["component_paths"]:
+            cp = Path(cp)
+            if cp.exists():
+                d = AnomalyDetector.load(cp)
+                d._saved_path = str(cp)
+                detectors.append(d)
+
+        ens = cls(detectors=detectors, weights=payload["weights"], mode=payload["mode"])
+        ens.threshold_     = payload["threshold_"]
+        ens.n_features_in_ = payload["n_features_in_"]
+        if payload.get("_score_stats") is not None:
+            ens._score_stats = payload["_score_stats"]
+        ens._is_fitted     = True
+        return ens
+
     @classmethod
     def from_saved_models(
         cls,
@@ -109,7 +175,9 @@ class EnsembleDetector(AnomalyDetector):
         for name in detector_names:
             path = model_dir / f"{dataset_name}_{name}_W{window_sec}.pkl"
             if path.exists():
-                detectors.append(AnomalyDetector.load(path))
+                d = AnomalyDetector.load(path)
+                d._saved_path = str(path)
+                detectors.append(d)
         if not detectors:
             raise FileNotFoundError(f"No models found in {model_dir} for {detector_names}")
         return cls(detectors=detectors, weights=weights)

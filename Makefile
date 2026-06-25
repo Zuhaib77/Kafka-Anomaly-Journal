@@ -1,6 +1,6 @@
 PYTHON       := python3
 WINDOW_SIZES := 5 10 30 60
-DATASETS     := skab pump
+DATASETS     := skab metropt
 
 CLASSICAL_DETECTORS := IF LOF OCSVM ZScore ECOD
 ONLINE_DETECTORS    := HST RRCF
@@ -31,14 +31,14 @@ data:
 	@echo "  -- or --"
 	@echo "  kaggle datasets download -d yuriykatser/skoltech-anomaly-benchmark-skab -p data/skab --unzip"
 	@echo ""
-	@echo "Pump Sensor Dataset:"
-	@echo "  kaggle datasets download -d nphantawee/pump-sensor-data -p data/pump_sensor --unzip"
-	@echo "  -- or --"
-	@echo "  Direct download: https://www.kaggle.com/datasets/nphantawee/pump-sensor-data"
+	@echo "MetroPT-3 (Metro Train Air Compressor, UCI ML Repository #791):"
+	@echo "  wget -P data/metropt https://archive.ics.uci.edu/static/public/791/metropt+3+dataset.zip"
+	@echo "  cd data/metropt && unzip metropt+3+dataset.zip && mv 'MetroPT3(AirCompressor).csv' MetroPT3.csv"
+	@echo "  -- DOI: 10.24432/C5PG6T  (Veloso et al., Scientific Data 2022)"
 	@echo ""
 	@echo "Place files so that:"
-	@echo "  data/skab/       contains alldata_skab.csv (and per-experiment CSVs)"
-	@echo "  data/pump_sensor/ contains sensor.csv"
+	@echo "  data/skab/    contains fault CSVs (valve1/, valve2/, other/)"
+	@echo "  data/metropt/ contains MetroPT3.csv (or MetroPT3(AirCompressor).csv)"
 	@echo ""
 
 # ── Training — classical detectors ───────────────────────────────────────────
@@ -68,17 +68,25 @@ train: train-classical train-deep
 
 # ── Evaluation — three tracks ─────────────────────────────────────────────────
 eval:
-	$(PYTHON) -m evaluation.track_a --all
-	$(PYTHON) -m evaluation.track_b --all
-	$(PYTHON) -m evaluation.track_c --all
+	$(PYTHON) -m evaluation.track_a --dataset skab --all
+	$(PYTHON) -m evaluation.track_a --dataset metropt --all
+	$(PYTHON) -m evaluation.track_b --dataset skab --all
+	$(PYTHON) -m evaluation.track_b --dataset metropt --all
+	$(PYTHON) -m evaluation.track_c --dataset skab --all
+	$(PYTHON) -m evaluation.track_c --dataset metropt --all
 
 # ── Transfer-gap analysis ─────────────────────────────────────────────────────
 transfer-gap:
-	$(PYTHON) -m evaluation.transfer_gap
+	$(PYTHON) -m evaluation.transfer_gap \
+	    $(TABLES_DIR)/track_a_results.csv \
+	    $(TABLES_DIR)/track_b_results.csv \
+	    --track_c $(TABLES_DIR)/track_c_results.csv
 
 # ── Statistical significance tests ───────────────────────────────────────────
 stats:
-	$(PYTHON) -m evaluation.statistical_tests
+	$(PYTHON) -m evaluation.statistical_tests \
+	    $(TABLES_DIR)/track_a_results.csv \
+	    --control ECOD
 
 # ── Fault-injection experiment suite ─────────────────────────────────────────
 fault:

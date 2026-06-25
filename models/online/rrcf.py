@@ -95,6 +95,7 @@ class RRCFDetector(AnomalyDetector):
             self._point_index += 1
 
         self._is_fitted = True
+        self._X_train = X_normal  # stored for save/load (RCTree is not picklable)
 
         # Set threshold at 99th percentile of training scores
         self.set_threshold_percentile(X_normal, 99.0)
@@ -133,7 +134,7 @@ class RRCFDetector(AnomalyDetector):
                 evicted_key = None
                 if len(tree.leaves) > self.tree_size:
                     evicted_key = min(tree.leaves.keys())
-                    evicted_point = tree.leaves[evicted_key].point.tolist()
+                    evicted_point = list(tree.leaves[evicted_key].x)
                     tree.forget_point(evicted_key)
 
                 tree.insert_point(point, index=key)
@@ -171,3 +172,42 @@ class RRCFDetector(AnomalyDetector):
         self.threshold_ = None
         self._point_index = 0
         return self
+
+    # ── Persistence ──────────────────────────────────────────────────────
+
+    def save(self, path) -> None:
+        """Save by storing training data + hyperparameters (RCTree is not picklable)."""
+        import pickle
+        from pathlib import Path
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "num_trees":      self.num_trees,
+            "shingle_size":   self.shingle_size,
+            "tree_size":      self.tree_size,
+            "random_state":   self.random_state,
+            "n_features_in_": self.n_features_in_,
+            "threshold_":     self.threshold_,
+            "_X_train":       getattr(self, "_X_train", None),
+        }
+        with open(path, "wb") as f:
+            pickle.dump(payload, f)
+
+    @classmethod
+    def load(cls, path) -> "RRCFDetector":
+        """Restore from saved payload, rebuilding the forest from stored training data."""
+        import pickle
+        from pathlib import Path
+        with open(Path(path), "rb") as f:
+            payload = pickle.load(f)
+        det = cls(
+            num_trees=payload["num_trees"],
+            shingle_size=payload["shingle_size"],
+            tree_size=payload["tree_size"],
+            random_state=payload["random_state"],
+        )
+        X_train = payload.get("_X_train")
+        if X_train is not None:
+            det.fit(X_train)
+        det.threshold_ = payload["threshold_"]
+        return det

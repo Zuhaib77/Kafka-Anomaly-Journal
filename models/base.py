@@ -66,8 +66,51 @@ class AnomalyDetector(ABC):
 
     @classmethod
     def load(cls, path: str | Path) -> "AnomalyDetector":
-        with open(path, "rb") as f:
-            return pickle.load(f)
+        path = Path(path)
+        try:
+            with open(path, "rb") as f:
+                obj = pickle.load(f)
+            # Plain dict payload — dispatch by type key.
+            if isinstance(obj, dict) and obj.get("type") == "ensemble":
+                from models.ensemble import EnsembleDetector
+                return EnsembleDetector.load(path)
+            if isinstance(obj, dict) and "num_trees" in obj:
+                from models.online.rrcf import RRCFDetector
+                return RRCFDetector.load(path)
+            # Dispatch to subclass load() for models that need extra steps
+            # (e.g. LSTM_AE which stores weights in a .pt sidecar).
+            actual_cls = type(obj)
+            if actual_cls is not cls and hasattr(actual_cls, "load"):
+                subclass_load = actual_cls.__dict__.get("load")
+                if subclass_load is not None:
+                    return actual_cls.load(path)
+            return obj
+        except Exception as pickle_err:
+            # File was saved with torch.save (AnomalyTransformer, TranAD).
+            # Try torch.load and dispatch to the right subclass via class_name.
+            try:
+                import torch
+                payload = torch.load(path, map_location="cpu", weights_only=False)
+            except Exception:
+                raise pickle_err  # re-raise original error if torch also fails
+
+            class_name = payload.get("class_name")
+            if class_name == "AnomalyTransformerDetector":
+                from models.deep.anomaly_transformer import AnomalyTransformerDetector
+                return AnomalyTransformerDetector.load(path)
+            elif class_name == "TranADDetector":
+                from models.deep.tranad import TranADDetector
+                return TranADDetector.load(path)
+            # Legacy: infer class from payload keys (files saved before class_name was added)
+            elif "lambda_" in payload:
+                from models.deep.anomaly_transformer import AnomalyTransformerDetector
+                return AnomalyTransformerDetector.load(path)
+            elif "d_model" in payload:
+                from models.deep.tranad import TranADDetector
+                return TranADDetector.load(path)
+            raise RuntimeError(
+                f"Cannot determine detector class for torch-saved file: {path}"
+            )
 
     # ── Validation helpers ───────────────────────────────────────────────
 

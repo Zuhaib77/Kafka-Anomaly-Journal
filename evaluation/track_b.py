@@ -28,27 +28,27 @@ from pipeline.config import (
     WINDOW_SIZES,
 )
 from data.skab.loader import load_skab_for_training
-from data.pump_sensor.loader import load_pump_for_training
+from data.metropt.loader import load_metropt_for_training
 from models.base import AnomalyDetector
 from evaluation.metrics import compute_all_metrics, bootstrap_ci
 
 logger = logging.getLogger(__name__)
 
 _DATASET_LOADERS = {
-    "skab": load_skab_for_training,
-    "pump": load_pump_for_training,
+    "skab":    load_skab_for_training,
+    "metropt": load_metropt_for_training,
 }
 
 TRACK_B_CSV = TABLES_DIR / "track_b_results.csv"
 
 _CSV_FIELDNAMES = [
     "dataset", "detector", "window_sec",
-    "roc_auc", "roc_auc_ci_lo", "roc_auc_ci_hi",
-    "pr_auc", "pr_auc_ci_lo", "pr_auc_ci_hi",
-    "f1", "f1_ci_lo", "f1_ci_hi",
-    "precision", "recall",
-    "accuracy",
-    "pa_f1",
+    "f1_window", "f1_window_lo", "f1_window_hi",
+    "f1_pa",    "f1_pa_lo",    "f1_pa_hi",
+    "f1_pak",   "f1_pak_lo",   "f1_pak_hi",
+    "roc_auc",  "pr_auc",
+    "precision_window", "recall_window",
+    "threshold_used",
 ]
 
 
@@ -115,38 +115,34 @@ def run_track_b(
 
     # --- Compute scores and metrics (threshold used AS-IS) -----------------
     scores = detector.score_samples(X_test)
-    y_pred = detector.predict(X_test)   # uses synthetic threshold unchanged
-
-    metrics = compute_all_metrics(y_test, y_pred, scores)
-
-    rng = np.random.default_rng(RANDOM_SEED)
-    ci_roc = bootstrap_ci(y_test, scores, metric="roc_auc", n_bootstrap=n_bootstrap, rng=rng)
-    ci_pr  = bootstrap_ci(y_test, scores, metric="pr_auc",  n_bootstrap=n_bootstrap, rng=rng)
-    ci_f1  = bootstrap_ci(y_test, y_pred, metric="f1",      n_bootstrap=n_bootstrap, rng=rng)
+    thresh  = float(np.ravel([detector.threshold_])[0])
+    metrics = compute_all_metrics(y_test, scores, thresh)
+    ci      = bootstrap_ci(y_test, scores, threshold=thresh, n_bootstrap=n_bootstrap)
 
     result = {
-        "dataset":        dataset_name,
-        "detector":       detector_name,
-        "window_sec":     window_sec,
-        "roc_auc":        metrics.get("roc_auc"),
-        "roc_auc_ci_lo":  ci_roc[0],
-        "roc_auc_ci_hi":  ci_roc[1],
-        "pr_auc":         metrics.get("pr_auc"),
-        "pr_auc_ci_lo":   ci_pr[0],
-        "pr_auc_ci_hi":   ci_pr[1],
-        "f1":             metrics.get("f1"),
-        "f1_ci_lo":       ci_f1[0],
-        "f1_ci_hi":       ci_f1[1],
-        "precision":      metrics.get("precision"),
-        "recall":         metrics.get("recall"),
-        "accuracy":       metrics.get("accuracy"),
-        "pa_f1":          metrics.get("pa_f1"),
+        "dataset":          dataset_name,
+        "detector":         detector_name,
+        "window_sec":       window_sec,
+        "f1_window":        metrics.get("f1_window"),
+        "f1_window_lo":     ci.get("f1_window_ci", {}).get("lower"),
+        "f1_window_hi":     ci.get("f1_window_ci", {}).get("upper"),
+        "f1_pa":            metrics.get("f1_pa"),
+        "f1_pa_lo":         ci.get("f1_pa_ci", {}).get("lower"),
+        "f1_pa_hi":         ci.get("f1_pa_ci", {}).get("upper"),
+        "f1_pak":           metrics.get("f1_pak"),
+        "f1_pak_lo":        ci.get("f1_pak_ci", {}).get("lower"),
+        "f1_pak_hi":        ci.get("f1_pak_ci", {}).get("upper"),
+        "roc_auc":          metrics.get("roc_auc"),
+        "pr_auc":           metrics.get("pr_auc"),
+        "precision_window": metrics.get("precision_window"),
+        "recall_window":    metrics.get("recall_window"),
+        "threshold_used":   metrics.get("threshold_used"),
     }
 
     logger.info(
-        "[Track B] Result — ROC-AUC: %.4f [%.4f, %.4f]  F1: %.4f [%.4f, %.4f]",
-        result["roc_auc"], result["roc_auc_ci_lo"], result["roc_auc_ci_hi"],
-        result["f1"],      result["f1_ci_lo"],      result["f1_ci_hi"],
+        "[Track B] Result — F1_PAK: %.4f [%.4f, %.4f]  F1_PA: %.4f  ROC-AUC: %.4f",
+        result["f1_pak"],  result["f1_pak_lo"],  result["f1_pak_hi"],
+        result["f1_pa"],   result["roc_auc"],
     )
     return result
 
@@ -175,7 +171,7 @@ def _parse_args(argv=None):
     )
     parser.add_argument(
         "--dataset",
-        choices=list(_DATASET_LOADERS),
+        choices=list(_DATASET_LOADERS) + ["all"],
         default="skab",
         help="Target real dataset (default: skab).",
     )
@@ -210,8 +206,11 @@ def _parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def _run_all(n_bootstrap: int = 1000) -> None:
-    datasets  = list(_DATASET_LOADERS)
+def _run_all(dataset_filter: str | None = None, n_bootstrap: int = 1000) -> None:
+    if dataset_filter and dataset_filter != "all":
+        datasets = [dataset_filter]
+    else:
+        datasets  = list(_DATASET_LOADERS)
     detectors = ALL_DETECTORS
     windows   = WINDOW_SIZES
 
@@ -258,7 +257,7 @@ if __name__ == "__main__":
     args = _parse_args()
 
     if args.all:
-        _run_all(n_bootstrap=args.n_bootstrap)
+        _run_all(dataset_filter=args.dataset, n_bootstrap=args.n_bootstrap)
     else:
         result = run_track_b(
             args.dataset, args.detector, args.window_sec, args.n_bootstrap
@@ -266,11 +265,8 @@ if __name__ == "__main__":
         _append_to_csv(result)
         print(
             f"Track B | {args.dataset} / {args.detector} / W{args.window_sec}\n"
-            f"  ROC-AUC : {result['roc_auc']:.4f} "
-            f"[{result['roc_auc_ci_lo']:.4f}, {result['roc_auc_ci_hi']:.4f}]\n"
-            f"  PR-AUC  : {result['pr_auc']:.4f} "
-            f"[{result['pr_auc_ci_lo']:.4f}, {result['pr_auc_ci_hi']:.4f}]\n"
-            f"  F1      : {result['f1']:.4f} "
-            f"[{result['f1_ci_lo']:.4f}, {result['f1_ci_hi']:.4f}]\n"
-            f"  PA-F1   : {result['pa_f1']:.4f}"
+            f"  ROC-AUC : {result['roc_auc']:.4f}  PR-AUC: {result['pr_auc']:.4f}\n"
+            f"  F1_win  : {result['f1_window']:.4f} [{result['f1_window_lo']:.4f}, {result['f1_window_hi']:.4f}]\n"
+            f"  F1_PA   : {result['f1_pa']:.4f} [{result['f1_pa_lo']:.4f}, {result['f1_pa_hi']:.4f}]\n"
+            f"  F1_PAK  : {result['f1_pak']:.4f} [{result['f1_pak_lo']:.4f}, {result['f1_pak_hi']:.4f}]"
         )

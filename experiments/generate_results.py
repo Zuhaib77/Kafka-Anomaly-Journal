@@ -98,7 +98,7 @@ def fig_window_sensitivity(track_a_df: pd.DataFrame, track_b_df: pd.DataFrame) -
 
     panels = [
         (axes[0], track_a_df, "Track A (SKAB)", True),
-        (axes[1], track_b_df, "Track B (Pump)", False),
+        (axes[1], track_b_df, "Track B (MetroPT)", False),
     ]
 
     for ax, df, title, zoom_y in panels:
@@ -188,7 +188,7 @@ def fig_detector_heatmap(
     """
     tracks = [
         (track_a_df, "Track A (SKAB)"),
-        (track_b_df, "Track B (Pump)"),
+        (track_b_df, "Track B (MetroPT)"),
         (track_c_df, "Track C (Transfer)"),
     ]
 
