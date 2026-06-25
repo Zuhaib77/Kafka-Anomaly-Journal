@@ -50,4 +50,14 @@ SEARCH_SPACES: dict[str, list[tuple]] = {
     # ECOD — no tunable hyperparameters (key paper advantage: zero HPs)
     # ------------------------------------------------------------------
     "ECOD": [],
+
+    # ------------------------------------------------------------------
+    # HST — default params, no HP search (streaming-native; simple tree)
+    # ------------------------------------------------------------------
+    "HST": [],
+
+    # ------------------------------------------------------------------
+    # RRCF — default params, no HP search (streaming-native; forest)
+    # ------------------------------------------------------------------
+    "RRCF": [],
 }

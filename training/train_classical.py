@@ -57,7 +57,9 @@ _DETECTOR_REGISTRY: dict[str, tuple[str, str]] = {
     "LOF":    ("models.classical.lof",              "LOFDetector"),
     "OCSVM":  ("models.classical.ocsvm",            "OCSVMAnomalyDetector"),
     "ZScore": ("models.classical.zscore",           "ZScoreAnomalyDetector"),
-    "ECOD":   ("models.classical.ecod",             "ECODDetector"),
+    "ECOD":   ("models.classical.ecod",             "ECOD"),
+    "HST":    ("models.online.hst",                 "HalfSpaceTreesDetector"),
+    "RRCF":   ("models.online.rrcf",                "RRCFDetector"),
 }
 
 
@@ -307,7 +309,7 @@ if __name__ == "__main__":
         "--detector",
         required=True,
         choices=list(_DETECTOR_REGISTRY),
-        help="Detector short name (IF, LOF, OCSVM, ZScore, ECOD).",
+        help="Detector short name (IF, LOF, OCSVM, ZScore, ECOD, HST, RRCF).",
     )
     parser.add_argument(
         "--window-sec",

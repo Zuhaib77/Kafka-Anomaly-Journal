@@ -1,7 +1,16 @@
-"""LSTM Autoencoder for streaming IIoT anomaly detection."""
+"""LSTM Autoencoder for streaming IIoT anomaly detection.
+
+Supports two input modes:
+  - Feature mode: X shape (N, D) — pre-extracted statistical features.
+  - Raw mode:     X shape (N, W, C) — raw sensor readings, W time steps, C channels.
+
+In both modes the encoder processes the input as an LSTM sequence and
+the decoder reconstructs it from the bottleneck hidden state.
+"""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Tuple, Union
 
 import numpy as np
 import torch
@@ -12,7 +21,7 @@ from pipeline.config import DEEP_HIDDEN_DIM, DEEP_N_LAYERS
 
 
 class LSTMAEModel(nn.Module):
-    """Inner PyTorch nn.Module implementing the LSTM autoencoder."""
+    """Inner PyTorch nn.Module: LSTM encoder→bottleneck→LSTM decoder."""
 
     def __init__(self, n_features: int, hidden_dim: int, n_layers: int) -> None:
         super().__init__()
@@ -20,54 +29,44 @@ class LSTMAEModel(nn.Module):
         self.hidden_dim = hidden_dim
         self.n_layers = n_layers
 
-        # Encoder: maps (batch, 1, n_features) → hidden state
         self.encoder = nn.LSTM(
             input_size=n_features,
             hidden_size=hidden_dim,
             num_layers=n_layers,
             batch_first=True,
         )
-
-        # Decoder: maps repeated hidden vector → (batch, 1, n_features)
         self.decoder = nn.LSTM(
             input_size=hidden_dim,
             hidden_size=n_features,
             num_layers=1,
             batch_first=True,
         )
-
-        # Final linear projection
         self.reconstruction = nn.Linear(n_features, n_features)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
         Args:
-            x: (batch, 1, n_features)
-
+            x: (batch, seq_len, n_features) — seq_len=1 in feature mode, seq_len=W in raw mode.
         Returns:
-            recon: (batch, 1, n_features)
+            recon: same shape as x.
         """
-        # Encode: last hidden state from final encoder layer
-        _, (h_n, _) = self.encoder(x)          # h_n: (n_layers, batch, hidden_dim)
-        last_hidden = h_n[-1]                   # (batch, hidden_dim)
+        seq_len = x.size(1)
+        _, (h_n, _) = self.encoder(x)              # h_n: (n_layers, batch, hidden_dim)
+        last_hidden = h_n[-1]                       # (batch, hidden_dim)
 
-        # Decode: use last hidden vector as input repeated over seq_len=1
-        dec_input = last_hidden.unsqueeze(1)    # (batch, 1, hidden_dim)
-        dec_out, _ = self.decoder(dec_input)    # (batch, 1, n_features)
-
-        recon = self.reconstruction(dec_out)    # (batch, 1, n_features)
+        # Broadcast bottleneck across all decoder time steps
+        dec_input = last_hidden.unsqueeze(1).expand(-1, seq_len, -1)  # (batch, seq_len, hidden_dim)
+        dec_out, _ = self.decoder(dec_input)        # (batch, seq_len, n_features)
+        recon = self.reconstruction(dec_out)        # (batch, seq_len, n_features)
         return recon
 
 
 class LSTMAutoencoder(AnomalyDetector):
     """
-    LSTM Autoencoder anomaly detector for windowed IIoT feature vectors.
+    LSTM Autoencoder anomaly detector.
 
-    Input windows are treated as single-step sequences:
-        (batch, n_features)  →  (batch, 1, n_features)
-
-    This is correct for pre-aggregated statistical feature vectors where the
-    temporal structure within a window is already collapsed into statistics.
+    Accepts either pre-extracted feature vectors (2D) or raw sensor windows (3D).
+    Anomaly score = MSE reconstruction error (higher = more anomalous).
     """
 
     name: str = "LSTM_AE"
@@ -76,17 +75,26 @@ class LSTMAutoencoder(AnomalyDetector):
         self,
         hidden_dim: int = DEEP_HIDDEN_DIM,
         n_layers: int = DEEP_N_LAYERS,
+        epochs: int = 50,
+        lr: float = 1e-3,
+        batch_size: int = 64,
+        patience: int = 10,
     ) -> None:
         super().__init__()
         self.hidden_dim = hidden_dim
         self.n_layers = n_layers
+        self.epochs = epochs
+        self.lr = lr
+        self.batch_size = batch_size
+        self.patience = patience
         self._model: LSTMAEModel | None = None
         self._device: torch.device | None = None
+        self._seq_len: int = 1
+        self._n_channels: int = 0
 
-    # ── Model construction ────────────────────────────────────────────────
-
-    def _build_model(self, n_features: int) -> None:
-        """Instantiate the inner nn.Module and move it to the target device."""
+    def _build_model(self, n_features: int, seq_len: int = 1) -> None:
+        self._seq_len = seq_len
+        self._n_channels = n_features
         self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self._model = LSTMAEModel(
             n_features=n_features,
@@ -94,46 +102,44 @@ class LSTMAutoencoder(AnomalyDetector):
             n_layers=self.n_layers,
         ).to(self._device)
 
-    # ── Core interface ────────────────────────────────────────────────────
+    def _to_tensor(self, X: np.ndarray) -> Tuple[torch.Tensor, int, int]:
+        """Convert input to (batch, seq_len, n_features) tensor.
+
+        Returns (tensor, seq_len, n_features).
+        """
+        X = np.asarray(X, dtype=np.float32)
+        if X.ndim == 2:
+            # Feature mode: (N, D) → (N, 1, D)
+            t = torch.from_numpy(X).unsqueeze(1)
+            return t, 1, X.shape[1]
+        elif X.ndim == 3:
+            # Raw mode: (N, W, C) — already correct shape
+            t = torch.from_numpy(X)
+            return t, X.shape[1], X.shape[2]
+        else:
+            raise ValueError(f"LSTM_AE expects 2D or 3D input, got shape {X.shape}")
 
     def fit(self, X_normal: np.ndarray) -> "LSTMAutoencoder":
-        """
-        Fit the autoencoder on normal (non-anomalous) windows.
-
-        Args:
-            X_normal: (n_samples, n_features) float32-compatible array of normal data.
-
-        Returns:
-            self
-        """
-        X_normal = np.asarray(X_normal, dtype=np.float32)
-        if X_normal.ndim == 1:
-            X_normal = X_normal.reshape(1, -1)
-
-        n_samples, n_features = X_normal.shape
-        self._build_model(n_features)
+        """Fit on normal windows. Accepts (N, D) or (N, W, C) input."""
+        X_t, seq_len, n_features = self._to_tensor(X_normal)
+        self._build_model(n_features, seq_len)
         self.n_features_in_ = n_features
 
-        # Convert to (n_samples, 1, n_features) tensor
-        X_tensor = torch.from_numpy(X_normal).unsqueeze(1).to(self._device)
-
-        dataset = torch.utils.data.TensorDataset(X_tensor)
+        X_t = X_t.to(self._device)
+        dataset = torch.utils.data.TensorDataset(X_t)
         loader = torch.utils.data.DataLoader(
-            dataset,
-            batch_size=64,
-            shuffle=True,
-            drop_last=False,
+            dataset, batch_size=self.batch_size, shuffle=True, drop_last=False
         )
 
-        optimizer = torch.optim.Adam(self._model.parameters(), lr=1e-3)
+        optimizer = torch.optim.Adam(self._model.parameters(), lr=self.lr)
         criterion = nn.MSELoss()
 
-        best_loss: float = float("inf")
-        patience_counter: int = 0
+        best_loss = float("inf")
+        patience_counter = 0
         best_state: dict = {}
 
         self._model.train()
-        for epoch in range(50):
+        for epoch in range(self.epochs):
             epoch_loss = 0.0
             n_batches = 0
             for (batch,) in loader:
@@ -146,78 +152,72 @@ class LSTMAutoencoder(AnomalyDetector):
                 n_batches += 1
 
             avg_loss = epoch_loss / max(n_batches, 1)
-
             if avg_loss < best_loss:
                 best_loss = avg_loss
                 patience_counter = 0
-                best_state = {
-                    k: v.cpu().clone() for k, v in self._model.state_dict().items()
-                }
+                best_state = {k: v.cpu().clone() for k, v in self._model.state_dict().items()}
             else:
                 patience_counter += 1
-                if patience_counter >= 10:
+                if patience_counter >= self.patience:
                     break
 
-        # Restore best weights
         if best_state:
-            self._model.load_state_dict(
-                {k: v.to(self._device) for k, v in best_state.items()}
-            )
+            self._model.load_state_dict({k: v.to(self._device) for k, v in best_state.items()})
 
         self._is_fitted = True
-
-        # Set threshold at 99th percentile of reconstruction errors on training data
-        self.set_threshold_percentile(X_normal, 99.0)
-
+        # Use training data to set threshold (overridden by adapt_threshold at eval time)
+        scores = self.score_samples(X_normal)
+        self.set_threshold_percentile(scores.reshape(-1, 1), 99.0)
         return self
 
+    def set_threshold_percentile(self, X: np.ndarray, percentile: float = 99.0) -> None:
+        """Override: accept either raw data OR pre-computed 1D score array."""
+        if X.ndim == 1 or (X.ndim == 2 and X.shape[1] == 1):
+            # Already scores
+            arr = np.ravel(X)
+        else:
+            arr = self.score_samples(X)
+        self.threshold_ = float(np.percentile(arr, percentile))
+
     def score_samples(self, X: np.ndarray) -> np.ndarray:
-        """
-        Compute per-sample MSE reconstruction error (anomaly score).
-
-        Args:
-            X: (n_samples, n_features) array.
-
-        Returns:
-            scores: (n_samples,) float32 array; higher = more anomalous.
-        """
+        """Compute MSE reconstruction error per sample. Higher = more anomalous."""
         self._check_fitted()
-        X = self._validate_input(X)
-
-        X_tensor = torch.from_numpy(X).unsqueeze(1).to(self._device)  # (n, 1, n_features)
+        X_t, seq_len, n_features = self._to_tensor(X)
+        if n_features != self._n_channels:
+            raise ValueError(
+                f"LSTM_AE: expected {self._n_channels} features, got {n_features}"
+            )
+        X_t = X_t.to(self._device)
 
         self._model.eval()
         with torch.no_grad():
-            recon = self._model(X_tensor)  # (n, 1, n_features)
+            recon = self._model(X_t)
 
-        # MSE per sample: mean over seq_len=1 and n_features
-        diff = (X_tensor - recon) ** 2       # (n, 1, n_features)
-        scores = diff.mean(dim=(1, 2))       # (n,)
+        diff = (X_t - recon) ** 2           # (N, seq_len, n_features)
+        scores = diff.mean(dim=(1, 2))      # (N,)
         return scores.cpu().numpy().astype(np.float32)
+
+    def adapt_threshold(
+        self, X_normal_few: np.ndarray, percentile: float = 95.0
+    ) -> "LSTMAutoencoder":
+        """Re-calibrate threshold on a held-out normal set (Track C / Track A val)."""
+        scores = self.score_samples(X_normal_few)
+        self.threshold_ = float(np.percentile(scores, percentile))
+        return self
 
     # ── Persistence ──────────────────────────────────────────────────────
 
     def save(self, path: str | Path) -> None:
-        """
-        Save the detector. The inner nn.Module weights are stored with torch.save;
-        the outer detector attributes are stored with pickle via the base class
-        mechanism, but with _model set to None to avoid double-serialisation.
-
-        Two files are written:
-          <path>         — pickle of the detector (model weights excluded)
-          <path>.pt      — torch state_dict of the inner nn.Module
-        """
+        """Save to <path> (pickle metadata) + <path>.pt (torch weights)."""
         import pickle
 
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Save model weights separately
         model_path = path.with_suffix(path.suffix + ".pt")
         if self._model is not None:
             torch.save(self._model.state_dict(), model_path)
 
-        # Pickle the detector without the nn.Module
         model_ref = self._model
         self._model = None
         try:
@@ -228,11 +228,7 @@ class LSTMAutoencoder(AnomalyDetector):
 
     @classmethod
     def load(cls, path: str | Path) -> "LSTMAutoencoder":
-        """
-        Load a previously saved LSTMAutoencoder.
-
-        Expects both <path> (pickle) and <path>.pt (state_dict) to exist.
-        """
+        """Load from <path> + <path>.pt sidecar."""
         import pickle
 
         path = Path(path)
@@ -242,8 +238,8 @@ class LSTMAutoencoder(AnomalyDetector):
             detector: LSTMAutoencoder = pickle.load(f)
 
         if detector.n_features_in_ is not None and model_path.exists():
-            detector._build_model(detector.n_features_in_)
-            state = torch.load(model_path, map_location=detector._device)
+            detector._build_model(detector.n_features_in_, getattr(detector, "_seq_len", 1))
+            state = torch.load(model_path, map_location=detector._device, weights_only=True)
             detector._model.load_state_dict(state)
             detector._model.eval()
 

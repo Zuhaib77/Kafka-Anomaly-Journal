@@ -414,6 +414,7 @@ class TranADDetector(AnomalyDetector):
         path.parent.mkdir(parents=True, exist_ok=True)
 
         payload = {
+            "class_name": type(self).__name__,
             # Hyperparameters (needed to rebuild the model architecture).
             "d_model": self.d_model,
             "n_heads": self.n_heads,
@@ -427,6 +428,10 @@ class TranADDetector(AnomalyDetector):
             "n_features_in_": self.n_features_in_,
             "threshold_": self.threshold_,
             "_is_fitted": self._is_fitted,
+            # Input mode metadata (raw vs feature).
+            "input_mode": getattr(self, "input_mode", "feature"),
+            "_raw_W": getattr(self, "_raw_W", None),
+            "_raw_C": getattr(self, "_raw_C", None),
             # Model weights stored on CPU to keep the file device-agnostic.
             "model_state_dict": (
                 {k: v.cpu() for k, v in self._model.state_dict().items()}
@@ -463,6 +468,11 @@ class TranADDetector(AnomalyDetector):
         detector.n_features_in_ = payload["n_features_in_"]
         detector.threshold_ = payload["threshold_"]
         detector._is_fitted = payload["_is_fitted"]
+        detector.input_mode = payload.get("input_mode", "feature")
+        if payload.get("_raw_W") is not None:
+            detector._raw_W = payload["_raw_W"]
+        if payload.get("_raw_C") is not None:
+            detector._raw_C = payload["_raw_C"]
 
         if payload["model_state_dict"] is not None and detector.n_features_in_ is not None:
             detector._model = detector._build_model(seq_len=detector.n_features_in_)
