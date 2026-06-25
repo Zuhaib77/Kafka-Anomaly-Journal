@@ -77,6 +77,12 @@ ONLINE_DETECTORS    = ["HST", "RRCF"]
 DEEP_DETECTORS      = ["LSTM_AE", "AnomalyTransformer", "TranAD"]
 ALL_DETECTORS       = CLASSICAL_DETECTORS + ONLINE_DETECTORS + DEEP_DETECTORS + ["Ensemble"]
 
+# Synthetic model prefix per dataset (SKAB=8ch, MetroPT=15ch)
+SYNTHETIC_MODEL_PREFIX = {
+    "skab":    "synthetic",
+    "metropt": "synthetic_metropt",
+}
+
 # ── Training ─────────────────────────────────────────────────────────────
 OPTUNA_TRIALS   = 50
 CV_FOLDS        = 5
@@ -103,7 +109,7 @@ TRACK_C_NORMAL_WINDOWS = 10     # normal windows from target domain for threshol
 
 # ── Fault injection ──────────────────────────────────────────────────────
 FAULT_N_TRIALS     = 20         # trials per scenario
-FAULT_SCENARIOS    = ["S1_follower_kill", "S2_controller_kill", "S3_network_partition"]
+FAULT_SCENARIOS    = ["S1", "S2", "S3"]   # S1=follower kill, S2=controller kill, S3=network partition
 FAULT_NETEM_DELAY  = "200ms"
 FAULT_NETEM_LOSS   = "5%"
 

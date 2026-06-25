@@ -98,7 +98,7 @@ def fig_window_sensitivity(track_a_df: pd.DataFrame, track_b_df: pd.DataFrame) -
 
     panels = [
         (axes[0], track_a_df, "Track A (SKAB)", True),
-        (axes[1], track_b_df, "Track B (MetroPT)", False),
+        (axes[1], track_b_df, "Track B (Zero-Shot Transfer)", False),
     ]
 
     for ax, df, title, zoom_y in panels:
@@ -188,7 +188,7 @@ def fig_detector_heatmap(
     """
     tracks = [
         (track_a_df, "Track A (SKAB)"),
-        (track_b_df, "Track B (MetroPT)"),
+        (track_b_df, "Track B (Zero-Shot)"),
         (track_c_df, "Track C (Transfer)"),
     ]
 
@@ -327,8 +327,9 @@ def fig_transfer_gap(gap_df: pd.DataFrame) -> None:
 # ---------------------------------------------------------------------------
 
 def fig_fault_timeline(fault_df: pd.DataFrame) -> None:
-    """3 subplots (S1, S2, S3): window delivery time series showing blackout + recovery
-    for the worst-case trial of each scenario.
+    """Fault injection results: 2-panel figure.
+    Left: boxplot of recovery_time_s per scenario.
+    Right: stacked bar of windows before/during/after for each scenario (mean ± 1 std).
     """
     if fault_df is None or fault_df.empty:
         warnings.warn("fig_fault_timeline: fault_df is empty, skipping.")
@@ -338,9 +339,10 @@ def fig_fault_timeline(fault_df: pd.DataFrame) -> None:
     df.columns = [c.strip() for c in df.columns]
 
     scenario_col = next((c for c in df.columns if "scenario" in c.lower()), None)
-    trial_col = next((c for c in df.columns if "trial" in c.lower()), None)
-    t_col = next((c for c in df.columns if c.lower() in ("t", "time", "timestamp", "elapsed")), None)
-    delivered_col = next((c for c in df.columns if "delivered" in c.lower() or "windows" in c.lower()), None)
+    rt_col = next((c for c in df.columns if "recovery_time" in c.lower()), None)
+    before_col = next((c for c in df.columns if "before" in c.lower()), None)
+    during_col = next((c for c in df.columns if "during" in c.lower()), None)
+    after_col = next((c for c in df.columns if "after" in c.lower()), None)
 
     if scenario_col is None:
         warnings.warn("fig_fault_timeline: 'scenario' column missing, skipping.")
@@ -348,52 +350,61 @@ def fig_fault_timeline(fault_df: pd.DataFrame) -> None:
 
     scenarios = [s for s in FAULT_SCENARIOS if s in df[scenario_col].unique()]
     if not scenarios:
-        scenarios = sorted(df[scenario_col].unique())[:3]
+        scenarios = sorted(df[scenario_col].unique())
 
-    fig, axes = plt.subplots(len(scenarios), 1, figsize=(7.0, 2.2 * len(scenarios)), sharex=False)
-    if len(scenarios) == 1:
-        axes = [axes]
+    SCENARIO_LABELS = {"S1": "S1: Follower kill", "S2": "S2: Controller kill", "S3": "S3: Net partition"}
 
-    for ax, scenario in zip(axes, scenarios):
-        sub = df[df[scenario_col] == scenario]
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0))
 
-        # Pick worst-case trial = highest recovery time (or longest blackout)
-        if trial_col is not None:
-            recovery_col = next(
-                (c for c in df.columns if "recovery" in c.lower()), None
-            )
-            if recovery_col is not None:
-                worst_trial = (
-                    sub.groupby(trial_col)[recovery_col].max().idxmax()
-                )
-                sub = sub[sub[trial_col] == worst_trial]
+    # --- Left: recovery time boxplot ---
+    ax0 = axes[0]
+    if rt_col is not None:
+        data = [df[df[scenario_col] == s][rt_col].dropna().values for s in scenarios]
+        bp = ax0.boxplot(data, patch_artist=True, medianprops={"color": "black", "linewidth": 1.5})
+        colors_bp = ["#1565C0", "#2E7D32", "#C62828"]
+        for patch, c in zip(bp["boxes"], colors_bp[:len(scenarios)]):
+            patch.set_facecolor(c)
+            patch.set_alpha(0.65)
+        ax0.set_xticks(range(1, len(scenarios) + 1))
+        ax0.set_xticklabels([SCENARIO_LABELS.get(s, s) for s in scenarios], rotation=10, ha="right")
+        ax0.set_ylabel("Recovery time (s)")
+        ax0.set_title("Recovery time distribution")
+        ax0.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.1f"))
+    else:
+        ax0.text(0.5, 0.5, "No recovery time data", transform=ax0.transAxes, ha="center")
 
-        if t_col is not None and delivered_col is not None:
-            sub_sorted = sub.sort_values(t_col)
-            ts = sub_sorted[t_col].values
-            ys = sub_sorted[delivered_col].values
-            ax.plot(ts, ys, color="#1565C0", linewidth=1.0, label="Windows delivered")
+    # --- Right: stacked bar (before / during / after windows) ---
+    ax1 = axes[1]
+    if before_col and during_col and after_col:
+        x = np.arange(len(scenarios))
+        w = 0.55
+        means_before = [df[df[scenario_col] == s][before_col].mean() for s in scenarios]
+        means_during = [df[df[scenario_col] == s][during_col].mean() for s in scenarios]
+        means_after  = [df[df[scenario_col] == s][after_col].mean() for s in scenarios]
 
-            # Mark blackout region (ys == 0)
-            blackout = ys == 0
-            if blackout.any():
-                bstart = ts[blackout].min()
-                bend = ts[blackout].max()
-                ax.axvspan(bstart, bend, color="red", alpha=0.15, label="Blackout")
-        else:
-            # Fallback: plot available numeric columns
-            numeric_cols = sub.select_dtypes(include=[np.number]).columns.tolist()
-            if numeric_cols:
-                ax.plot(sub[numeric_cols[0]].values, linewidth=1.0)
+        b1 = ax1.bar(x, means_before, width=w, color="#1565C0", label="Before kill", alpha=0.85)
+        b2 = ax1.bar(x, means_during, width=w, bottom=means_before, color="#C62828", label="Blackout", alpha=0.85)
+        b3 = ax1.bar(x, means_after,  width=w,
+                     bottom=[a + b for a, b in zip(means_before, means_during)],
+                     color="#2E7D32", label="After recovery", alpha=0.85)
+        ax1.set_xticks(x)
+        ax1.set_xticklabels([SCENARIO_LABELS.get(s, s) for s in scenarios], rotation=10, ha="right")
+        ax1.set_ylabel("Mean windows delivered")
+        ax1.set_title("Window delivery (before/blackout/after)")
+        ax1.legend(fontsize=7, loc="upper left", frameon=False)
+    else:
+        numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
+        if numeric_cols and rt_col:
+            for s in scenarios:
+                vals = df[df[scenario_col] == s][rt_col].values
+                ax1.scatter(range(len(vals)), vals, s=10, label=s)
+            ax1.set_xlabel("Trial")
+            ax1.set_ylabel("Recovery time (s)")
+            ax1.legend()
 
-        ax.set_title(scenario.replace("_", " "))
-        ax.set_ylabel("Windows/s")
-        ax.legend(loc="upper right", fontsize=7)
-
-    axes[-1].set_xlabel("Elapsed time (s)")
-    fig.suptitle("Fault injection: window delivery timeline (worst-case trial)", fontsize=9)
+    fig.suptitle("Kafka fault injection results ($N=20$ trials per scenario)", fontsize=9)
     fig.tight_layout()
-    _save(fig, "fig_fault_timeline", pdf=True, png=False)
+    _save(fig, "fig_fault_timeline", pdf=True, png=True)
 
 
 # ---------------------------------------------------------------------------
@@ -590,7 +601,11 @@ def generate_latex_table_track_a(df: pd.DataFrame) -> str:
 
 def generate_latex_table_fault(df: pd.DataFrame) -> str:
     """Return IEEEtran-compatible tabular string for fault recovery time stats.
-    Expected columns: scenario, mean_recovery_s, std_recovery_s, p95_recovery_s (or similar).
+
+    Accepts either:
+    - Raw trial data with columns: scenario, recovery_time_s, windows_during_blackout, ...
+    - Pre-aggregated data with columns: scenario, mean_recovery_s, std_recovery_s, ...
+    Automatically aggregates raw data if needed.
     """
     if df is None or df.empty:
         return "% No data available for fault table\n"
@@ -599,25 +614,34 @@ def generate_latex_table_fault(df: pd.DataFrame) -> str:
     df.columns = [c.strip() for c in df.columns]
 
     scenario_col = next((c for c in df.columns if "scenario" in c.lower()), None)
-    mean_col = next(
-        (c for c in df.columns if "mean" in c.lower() and "recov" in c.lower()),
-        next((c for c in df.columns if "mean" in c.lower()), None),
-    )
-    std_col = next(
-        (c for c in df.columns if "std" in c.lower() and "recov" in c.lower()),
-        next((c for c in df.columns if "std" in c.lower()), None),
-    )
-    p95_col = next(
-        (c for c in df.columns if "p95" in c.lower() or "95" in c.lower()),
-        None,
-    )
-    blackout_col = next(
-        (c for c in df.columns if "blackout" in c.lower() or "loss" in c.lower()),
-        None,
-    )
-
     if scenario_col is None:
         return "% Missing 'scenario' column for fault table\n"
+
+    # Aggregate raw trial data if necessary
+    raw_rt_col = next((c for c in df.columns if c == "recovery_time_s"), None)
+    if raw_rt_col is not None:
+        blackout_raw = next((c for c in df.columns if "blackout" in c.lower()), None)
+        agg = {"recovery_time_s": ["mean", "std", lambda x: np.percentile(x, 95)]}
+        if blackout_raw:
+            agg[blackout_raw] = "mean"
+        agg_df = df.groupby(scenario_col).agg(agg).reset_index()
+        agg_df.columns = [
+            scenario_col, "mean_recovery_s", "std_recovery_s", "p95_recovery_s"
+        ] + (["mean_blackout_windows"] if blackout_raw else [])
+        df = agg_df
+
+    mean_col = next(
+        (c for c in df.columns if "mean" in c.lower() and "recov" in c.lower()), None
+    )
+    std_col = next(
+        (c for c in df.columns if "std" in c.lower() and "recov" in c.lower()), None
+    )
+    p95_col = next(
+        (c for c in df.columns if "p95" in c.lower() or "95" in c.lower()), None
+    )
+    blackout_col = next(
+        (c for c in df.columns if "blackout" in c.lower() or "loss" in c.lower()), None
+    )
 
     has_p95 = p95_col is not None
     has_blackout = blackout_col is not None
@@ -631,19 +655,19 @@ def generate_latex_table_fault(df: pd.DataFrame) -> str:
 
     header_parts = ["Scenario"]
     if mean_col:
-        header_parts.append("Mean rec. (s)")
+        header_parts.append("Mean rec.\\ (s)")
     if std_col:
-        header_parts.append("Std (s)")
+        header_parts.append("Std\\ (s)")
     if has_p95:
-        header_parts.append("$P_{95}$ (s)")
+        header_parts.append("$P_{95}$\\ (s)")
     if has_blackout:
-        header_parts.append("Blackout wins.")
+        header_parts.append("Blkout wins.")
 
     lines = []
     lines.append("% Auto-generated by generate_results.py")
     lines.append("% Fault injection recovery time statistics")
     lines.append("\\begin{table}[!t]")
-    lines.append("  \\caption{Fault injection: window delivery recovery statistics}")
+    lines.append("  \\caption{Kafka fault injection: window delivery recovery statistics ($N=20$ trials per scenario)}")
     lines.append("  \\label{tab:fault_recovery}")
     lines.append("  \\centering")
     lines.append(f"  \\begin{{tabular}}{{{col_spec}}}")

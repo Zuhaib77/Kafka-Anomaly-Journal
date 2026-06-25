@@ -24,6 +24,7 @@ from pipeline.config import (
     ALL_DETECTORS,
     MODELS_DIR,
     RANDOM_SEED,
+    SYNTHETIC_MODEL_PREFIX,
     TABLES_DIR,
     WINDOW_SIZES,
 )
@@ -87,11 +88,13 @@ def run_track_b(
         )
 
     # --- Load synthetic pretrained model ------------------------------------
-    model_path = MODELS_DIR / f"synthetic_{detector_name}_W{window_sec}.pkl"
+    prefix = SYNTHETIC_MODEL_PREFIX.get(dataset_name, "synthetic")
+    model_path = MODELS_DIR / f"{prefix}_{detector_name}_W{window_sec}.pkl"
     if not model_path.exists():
         raise FileNotFoundError(
             f"Track B (zero-shot) model not found: {model_path}\n"
-            "Train on synthetic data first."
+            f"Train on synthetic data first: python -m training.train_synthetic --all"
+            + (f" --n-channels 15 --prefix synthetic_metropt" if dataset_name == "metropt" else "")
         )
     logger.info("[Track B] Loading synthetic model: %s", model_path)
     detector: AnomalyDetector = AnomalyDetector.load(model_path)
