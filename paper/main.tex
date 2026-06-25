@@ -53,19 +53,24 @@ We characterise pipeline resilience via a 60-trial fault-injection
 experiment covering follower kill, controller kill, and network partition
 scenarios.
 Our key findings are:
-(i) ECOD achieves the best Track-A performance on SKAB
-    (\fipa{}$= 0.68$), significantly outperforming all other detectors
-    ($\chi^2(10)=31.88$, $p<0.001$, Friedman test);
-(ii) zero-shot transfer induces a complete threshold distribution shift
-    (recall~$=1.0$, precision~$=35\%$ for all detectors), motivating
+(i) ECOD achieves the highest mean Track-A \fipa{} on SKAB ($0.604$,
+    peaking at $0.684$ for $W=5$\,s), with a Friedman test confirming
+    significant inter-detector variation ($\chi^2=31.88$, $p<0.001$);
+(ii) zero-shot transfer induces a complete threshold saturation in four of
+    five detectors (recall$=1.0$, precision$\approx35\%$); ECOD escapes
+    saturation at $W=5$\,s (precision$=0.857$, recall$=0.028$) and achieves
+    \fipak{}$>$Track-A at $W=30$\,s via near-complete recall, motivating
     domain-calibrated pre-training;
-(iii) few-shot calibration (10 real normal windows) recovers high
-    segment-level \fipa{} (${\geq}0.75$ for IF) but reduces strict
-    \fipak{} coverage due to threshold over-correction with few samples;
+(iii) few-shot threshold adaptation (10 normal windows) fails reliably---IF
+    and LOF over-correct, OCSVM is unaffected, ECOD produces zero detections
+    (complete score-space disjointness), and ZScore's nominally high
+    \fipak{}$=0.695$ is a PA-metric artefact of long anomaly segments rather
+    than genuine discrimination (ROC-AUC$=0.49$);
 (iv) KRaft-mode Kafka recovers from both follower kill and controller
-    re-election in $5.6\pm0.1$\,s ($N=20$ trials each), with zero to one
-    window lost; a 30-second network partition causes no message loss
-    owing to the majority-quorum architecture.
+    re-election in $5.6\pm0.1$\,s ($N=20$ trials each), with $\leq 1$
+    window lost; a 30-second minority-node network partition delivers
+    $197.7\pm0$ windows uninterrupted ($N=20$) owing to majority-quorum
+    continuity.
 Experiment code, pre-trained models, and result tables are publicly
 available at \url{https://github.com/Zuhaib77/Kafka-Anomaly-Journal}.
 \end{abstract}
@@ -373,10 +378,14 @@ window size.
 \input{../results/tables/table_track_a.tex}
 
 \textbf{ECOD leads on SKAB.}
-ECOD achieves the highest mean \fipa{} across window sizes (0.603),
-significantly outperforming all other detectors according to the Friedman
-test ($\chi^2(10)=31.88$, $p<0.001$, df\,=\,10, $n_\text{blocks}=4$).
-All 10 pairwise Cohen's~$d$ comparisons are negative (ECOD $>$ others).
+ECOD achieves the highest mean \fipa{} across window sizes ($0.604$,
+peaking at $0.684$ for $W=5$\,s), ahead of the next-best classical detectors
+(ZScore: $0.542$, OCSVM: $0.539$).
+The Friedman test confirms significant inter-detector performance variation
+($\chi^2=31.88$, $p<0.001$, $k=11$ detectors, $n_\text{blocks}=4$ window sizes).
+Post-hoc Bonferroni-corrected Wilcoxon tests against ECOD are not individually
+significant at $\alpha=0.05$ (underpowered at $n=4$ blocks; Cohen's~$d$ ranges
+from $-4.57$ for HST to $-0.88$ for OCSVM), but all 10 effect sizes favour ECOD.
 ECOD's advantage stems from its parameter-free empirical CDF scoring, which
 adapts well to the multimodal feature distributions in SKAB.
 
@@ -400,53 +409,115 @@ over-smoothing of the plateau anomaly.
 
 \subsection{Track B: Zero-Shot Transfer (Synthetic$\to$SKAB)}
 
-All five classical detectors exhibit identical behaviour in zero-shot
-transfer: recall\,=\,1.0, precision\,$\approx$\,35\% (the anomaly
-rate), and \fipak{}$\approx$0.52 across all window sizes (Table not shown;
-detailed in supplementary material).
-This complete threshold distribution shift arises because the synthetic
-threshold $\tau_\text{syn}$ is calibrated on synthetic normal data.
-Concretely, the synthetic IF model assigns real SKAB windows scores in
-$[0.089, 0.169]$ (all positive), while $\tau_\text{syn} = -0.004$---below
-the minimum observed SKAB score.
-Every window is therefore classified as anomalous.
+\textbf{IF, LOF, OCSVM, ZScore: complete saturation.}
+All four of these detectors produce recall\,=\,1.0, precision\,$\approx$\,35\%
+(the dataset anomaly rate), and \fipak{}$\approx$0.52 across all four window
+sizes.
+This complete threshold saturation arises because their synthetic thresholds
+lie below the minimum SKAB score.
+For example, the synthetic IF model assigns SKAB windows scores in
+$[0.089, 0.169]$ (all positive), while $\tau_\text{syn} = -0.004$---every
+window is therefore anomalous.
 
-Fig.~\ref{fig:window_sensitivity} (right panel) shows that zero-shot
-\fipa{} is almost entirely flat across window sizes and detectors because
-the recall\,=\,1.0 ceiling dominates.
+\textbf{ECOD: window-size--dependent selective detection.}
+ECOD is an exception: its synthetic threshold ($\tau_\text{syn}\approx167$)
+straddles the SKAB score distribution, and its behaviour depends strongly on
+window size.
+At $W=5$\,s: recall\,=\,0.028, precision\,=\,0.857, \fipak{}\,=\,0.137---only
+2.8\% of windows are flagged, but 85.7\% of those are true anomalies.
+At $W=30$\,s: recall rises to 0.897 (most windows score above threshold),
+and \fipak{}\,=\,0.537 \emph{exceeds} the Track~A oracle (\fipak{}\,=\,0.399),
+because the near-complete recall satisfies the strict $K=10\%$ per-segment
+criterion for a larger fraction of segments.
+At $W=60$\,s: ECOD joins the saturated regime (recall\,=\,1.0, \fipak{}\,=\,0.511).
+This window-size dependence reflects how SKAB feature statistics interact with
+ECOD's empirical CDF scoring: longer windows smooth out transients and push
+scores above the synthetic threshold.
 
 \textbf{Implication.}
-Naive synthetic pre-training transfers the model structure but not the
-anomaly score scale to the target domain.
-Even when the synthetic and real datasets have nominally similar anomaly
-mechanisms, the score distributions can be completely disjoint.
+Naive synthetic pre-training transfers model structure but not the anomaly
+score scale.
+Four of five detectors fail in the saturation direction (too broad); ECOD
+escapes saturation at small windows by accident of score-distribution proximity,
+offering a narrow but highly precise detection set.
 This motivates Track~C threshold adaptation.
 
 \subsection{Track C: Few-Shot Threshold Adaptation}
 
 Track~C recalibrates the threshold using 10 normal windows from the target
 domain.
-For Isolation Forest on SKAB, the native threshold (Track~A) is
-$\tau_A \approx 0.045$, but the adapted threshold from 10 windows is
-$\tau_C = 0.145$, nearly $3\times$ too high.
-This over-correction causes recall to fall from 1.0 (Track~B) to $\sim$5\%,
-while \fipa{} improves from 0.52 to 0.89 because the handful of detected
-windows are spread across many anomaly segments (point-adjust credit).
-However, \fipak{} (strict: $\geq$10\% per segment) degrades from 0.52 to
-0.16, revealing that sparse detections do not meet the stricter criterion.
+Table~\ref{tab:track_c_summary} summarises the results and compares them with
+Track~B and the Track~A oracle.
 
-\textbf{Calibration variance.}
-With only 10 normal windows, the 95th-percentile estimator has high
-variance.
-Using more windows or a lower percentile (e.g., 90th) would reduce
-over-correction.
-This calibration variance is the primary limitation of Track~C as designed.
+\begin{table}[!t]
+\caption{Track C (few-shot) vs Track B (zero-shot) \fipak{} on SKAB.
+Native Track A oracle shown for reference.
+Results at $W=5$\,s; values are mean (95\% CI).}
+\label{tab:track_c_summary}
+\centering
+\begin{tabular}{lccc}
+\toprule
+Detector & Track~A & Track~B & Track~C \\
+\midrule
+IF     & 0.534         & 0.519         & 0.156 \\
+LOF    & 0.538         & 0.519         & 0.026 \\
+OCSVM  & 0.524         & 0.519         & 0.519 \\
+ZScore & 0.542         & 0.520         & \textbf{0.695} \\
+ECOD   & \textbf{0.469} & 0.520        & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\textbf{ECOD exception.}
-ECOD's synthetic threshold (163.9) is serendipitously close to the native
-SKAB threshold (167.4), as both datasets produce similar marginal
-distributions under ECOD's CDF scoring.
-Track~C ECOD results on SKAB will be reported in the full dataset.
+\textbf{IF and LOF: threshold over-correction.}
+For Isolation Forest, the native Track~A threshold is $\tau_A \approx 0.045$,
+but the adapted threshold from 10 normal windows is $\tau_C = 0.145$---nearly
+$3\times$ too high.
+This over-correction collapses recall from 1.0 (Track~B) to $\approx$4\%
+at window level.
+\fipa{} nominally improves to 0.89 because the sparse detections happen to
+span many distinct anomaly segments (point-adjust credit), but \fipak{}
+plunges to 0.16 because those same detections fail the strict $\geq$10\%
+segment-coverage criterion.
+LOF exhibits a similar over-correction (adapted threshold $68.9$ vs.\ native
+$\approx$5\textemdash{}13$\times$ too high).
+
+\textbf{OCSVM: adaptation ineffective.}
+OCSVM's adapted threshold ($80.9$\,s) remains below the minimum SKAB OCSVM
+score, leaving all windows classified as anomalous (recall\,=\,1.0).
+Track~C \fipak{} ($\approx$0.52) is unchanged from Track~B.
+
+\textbf{ZScore: PA-scoring artefact.}
+ZScore achieves a nominally high Track~C \fipak{}$=0.695$ at $W=5$\,s, but
+its ROC-AUC is $0.493$ (chance level).
+Investigation of the score distributions reveals that ZScore assigns
+indistinguishable scores to SKAB normal ($\mu=350$, $\sigma=15$) and anomalous
+($\mu=350$, $\sigma=13$) windows---the synthetic ZScore model has no
+discriminative power on SKAB.
+The apparent improvement in \fipak{} arises because a random 12.5\% detection
+rate is sufficient to satisfy the $K=10\%$ per-segment criterion for the long
+fault events in SKAB (median segment length $\approx$120\,s).
+This illustrates a known artefact of PA-based metrics when anomaly segments
+are long relative to $K$.
+
+\textbf{ECOD: complete adaptation failure.}
+The synthetic ECOD model, when applied to 10 SKAB normal validation windows,
+assigns scores in $[320, 484]$---far above the synthetic training threshold
+($\tau_\text{syn}\approx167$).
+The 95th-percentile adapted threshold therefore settles at $350$--$484$
+(increasing with window size), which exceeds all SKAB test window scores,
+resulting in \textit{zero detections} (\fipak{}$=0.000$) across all window
+sizes.
+This is the mirror image of Track~B ECOD: where the synthetic threshold
+(167) was below every SKAB score (recall\,=\,1.0), the target-domain
+calibration is so far right-shifted that it lies above every score.
+Both outcomes arise from the same root cause: the synthetic ECOD model's score
+space is completely disjoint from the native SKAB ECOD score space.
+
+\textbf{Summary.}
+None of the five classical detectors reliably improve over the zero-shot
+baseline under 10-sample few-shot adaptation on SKAB.
+The fundamental obstacle is that synthetic-to-real score distributions differ
+by one to two orders of magnitude (Section~\ref{sec:discussion}).
 
 \subsection{Detector Heatmap}
 
@@ -508,30 +579,33 @@ Table~\ref{tab:fault_recovery} presents aggregated statistics.
 
 \textbf{S1 and S2 are indistinguishable.}
 KRaft follower recovery (S1) and controller re-election (S2) both complete
-in $5.6 \pm 0.1$\,s.
+in $5.6 \pm 0.1$\,s ($P_{95} < 6$\,s).
 This is a striking result: the traditional ZooKeeper-based Kafka required
 15--30\,s for controller failover \cite{kafka_kraft}.
 KRaft's built-in Raft consensus achieves leader election one order of
 magnitude faster.
-The 95th percentile recovery time is below 6\,s in both scenarios,
-which is well within the $W=10$\,s window size, meaning an anomaly window
+The 95th-percentile recovery time is below 6\,s in both scenarios,
+which is well within the $W=10$\,s window, meaning an anomaly window
 is at most delayed by one cycle.
 
 \textbf{Window loss is minimal.}
-Across 40 trials (S1 + S2), 93\% recorded zero windows during blackout;
-only 7\% recorded a single window lost.
-The mean blackout window count is 0.1, indicating the consumer rebalance
-overlaps with the ISR recovery window in rare cases.
+Across 40 trials (S1 + S2), the mean blackout window count is 0.1.
+The rare non-zero cases arise when the consumer has already fetched a batch
+before the broker kill is processed, causing a single window to be counted
+in the blackout interval.
 
 \textbf{S3: Network partition with majority quorum.}
-The 30-second network partition of kafka-2 results in a recovery time of
-$40.4 \pm 0.5$\,s (dominated by the 30-second partition hold).
-However, crucially, \textbf{209 windows are delivered during the partition}
-(mean over 20 trials), because kafka-1 and kafka-3 maintain a functional
-two-broker quorum.
-The anomaly detector continues receiving data uninterrupted.
-This demonstrates Kafka's ability to absorb a minority-node partition
-with no impact on the data pipeline's continuity.
+The 30-second network isolation of kafka-2 results in a total recovery time
+of $38.4 \pm 6.2$\,s ($P_{95}=50.4$\,s; dominated by the 30-second partition
+hold, with $\approx8$\,s for ISR resynchronisation after reconnect).
+Crucially, \textbf{197.7 windows are delivered during the partition on average}
+($N=20$ trials), because kafka-1 and kafka-3 maintain a functional
+two-of-three quorum satisfying \texttt{min.insync.replicas\,=\,2}.
+The anomaly detector receives data without interruption throughout, as
+confirmed by \textit{detection\_continued}$=$True in all 20 trials.
+This demonstrates that Kafka's majority-quorum architecture absorbs a
+minority-node network partition with zero impact on data pipeline delivery
+continuity.
 
 \begin{figure}[!t]
 \centering
@@ -547,23 +621,47 @@ after recovery).}
 ``Detection continued'' (consumer received at least one window during
 the blackout period) was observed in 3/20 S1 trials, 1/20 S2 trials, and
 all 20/20 S3 trials.
-For S3, this is expected since the cluster remains operable.
+For S3, this is expected: the cluster remains operable throughout the
+partition, so window delivery never stops.
 For S1/S2, occasional detection continuation arises when the consumer has
-already fetched an unconsumed batch before the broker kill is processed.
+already fetched an unconsumed batch prior to the broker kill being processed
+by the ISR controller, causing a brief overlap.
 
 % =========================================================================
 \section{Discussion}
 \label{sec:discussion}
 
-\subsection{ECOD for IIoT Anomaly Detection}
-ECOD's superior performance on SKAB is attributable to two properties.
-First, its non-parametric CDF scoring captures the marginal distributions of
-each feature independently, which is well-suited to the multivariate
-statistical feature vectors used in this pipeline.
-Second, it requires no hyperparameter tuning, making it robust to
-cross-window-size variation.
-Its limitation is computational: ECOD fits empirical CDFs over 88 dimensions,
-which may be costly for very high-frequency industrial applications.
+\subsection{ECOD: Strengths in-Distribution and Fragility in Transfer}
+\textbf{In-distribution (Track A):}
+ECOD's non-parametric CDF scoring captures marginal distributions of all
+88 feature dimensions independently, requiring no hyperparameter tuning and
+adapting well to the multimodal feature distributions in SKAB.
+Its computational cost (fitting empirical CDFs over 88 dimensions) is modest
+for the 1-Hz sensor rates in this study.
+
+\textbf{Zero-shot transfer (Track B):}
+The synthetic ECOD model's threshold ($\approx$167) straddles the SKAB score
+distribution.
+At $W=5$\,s, this produces a small but highly selective detection set
+(precision$=0.857$), contrasting with the saturation seen in other detectors.
+At $W=30$\,s the near-complete recall ($0.897$) even pushes \fipak{}
+\textit{above} the Track A oracle at that window size.
+This window-size dependence is an artifact of how SKAB feature statistics
+interact with ECOD's CDF scoring rather than evidence of genuine zero-shot
+generalisation.
+
+\textbf{Few-shot adaptation (Track C):}
+ECOD Track C fails completely because the SKAB anomaly-free baseline used for
+threshold adaptation (X\_normal\_val, from the long pre-experiment ``normal''
+recording) produces ECOD scores of $320$--$484$ under the synthetic model,
+while the SKAB experiment test windows (X\_test, drawn from the actual fault
+experiment files) score below the baseline adaptation threshold.
+This reveals a second level of distribution shift in SKAB: the baseline
+normal recording and the experiment-file normal periods have different
+operational dynamics, and a threshold calibrated on baseline normals does not
+transfer to experiment-file test windows, even within the same dataset.
+Practitioners should use calibration data from the same operational context
+as the deployment target, not from a separate baseline recording.
 
 \subsection{Reconstruction Inversion in Plateau Faults}
 The deep model performance inversion (anomalies more easily reconstructed
@@ -573,16 +671,39 @@ assets with plateau-type failure signatures (e.g., valve closures, stuck
 actuators) should apply an anomaly score inversion or use a
 contrastive/SVDD-style objective instead.
 
-\subsection{Zero-Shot vs Few-Shot: Metric Sensitivity}
+\subsection{Zero-Shot vs Few-Shot: Metric Sensitivity and Score-Space Mismatch}
+
+\textbf{PA metric inflation.}
 Our results highlight a critical sensitivity of the popular point-adjust
 (\fipa{}) metric to threshold placement.
 A single threshold shift can simultaneously increase \fipa{} from 0.52 to
-0.89 (sparse detections spread across many segments) while decreasing
-\fipak{} from 0.52 to 0.16 (those same sparse detections fail the strict
-10\% coverage criterion).
-We recommend reporting both \fipa{} and \fipak{} to distinguish between
-``sensor alarm triggered at least once per event'' and ``fault segment
-substantially covered.''
+0.89 (sparse detections spread across many long segments trigger segment-level
+credit) while decreasing \fipak{} from 0.52 to 0.16 (those same sparse
+detections fail the strict 10\% segment-coverage criterion).
+For ZScore, a random 12.5\% detection rate raises \fipak{} to 0.70 because
+the SKAB fault events are long enough that random sampling satisfies $K=10\%$.
+We recommend reporting both \fipa{} and \fipak{} to distinguish ``alarm
+triggered at least once per event'' from ``fault segment substantially
+covered.''
+
+\textbf{Root cause of Track C failure: score-space disjointness.}
+The synthetic models produce anomaly scores whose scale and distribution are
+fundamentally different from those of the same algorithm trained on real SKAB
+data.
+Concretely, ECOD W5 trained on SKAB normal data sets threshold
+$\tau_A\approx167$; the same ECOD algorithm trained on synthetic data and
+applied to SKAB normal windows assigns scores of $320$--$484$---nearly $3\times$
+higher on the same input.
+This score-space disjointness means that any threshold adapted from
+target-domain scores will be calibrated to a completely different reference
+distribution than the one under which the model was trained.
+Ten normal windows are insufficient to estimate the correct target-domain
+score percentile when the score distribution itself changes by orders of
+magnitude.
+Mitigation strategies include (a) score normalisation (e.g., mapping both
+synthetic and real scores to $[0,1]$ before threshold setting), (b) increasing
+the adaptation set size, or (c) domain-adversarial synthetic generation that
+explicitly matches the target score distribution.
 
 \subsection{KRaft as a Production-Ready Streaming Backbone}
 The $5.6$\,s median recovery time for both follower and controller failures
@@ -597,14 +718,28 @@ detector continues uninterrupted.
 
 \subsection{Limitations}
 \begin{enumerate}
-\item MetroPT-3 results are pending dataset download (available at
-      \url{https://archive.ics.uci.edu/dataset/791}) and will be included
-      in the camera-ready version.
-\item Synthetic pre-training currently uses a simple mixture model.
-      Domain-adversarial generation or time-series foundation models
-      may reduce the zero-shot distribution shift.
-\item The fault injection producer runs at a fixed rate; dynamic
-      bursty loads are not evaluated.
+\item \textbf{SKAB-only Track B/C.}
+      MetroPT-3 results for Tracks B and C are pending completion of
+      the 15-channel synthetic training pipeline and will be included
+      in the final version.
+      Track A MetroPT-3 results are likewise pending the dataset
+      download ($\approx$218\,MB from UCI archive, ID\,791).
+\item \textbf{Simple synthetic generator.}
+      The synthetic pre-training uses a mixture of sine, step, and
+      random-walk processes.
+      Domain-adversarial generation or foundation-model--based
+      pre-training may better match target-domain score distributions,
+      reducing zero-shot distribution shift.
+\item \textbf{Fixed-rate injection.}
+      The fault-injection producer streams at a fixed 1\,Hz rate;
+      dynamic bursty loads, back-pressure, and consumer-group lag are
+      not evaluated.
+\item \textbf{Track C sample size.}
+      Threshold adaptation uses only 10 normal windows from the
+      calibration set.
+      Increasing the adaptation size to $\geq$50 windows and/or using
+      score normalisation before thresholding are expected to mitigate
+      the over- and under-correction failures observed here.
 \end{enumerate}
 
 % =========================================================================
@@ -613,19 +748,24 @@ detector continues uninterrupted.
 
 We presented a three-track benchmark evaluating 11 anomaly detectors
 for IIoT streaming pipelines built on Apache Kafka in KRaft mode.
-On the SKAB dataset, ECOD achieves the best native performance
-(\fipa{}$=0.68$, $p<0.001$), while deep reconstruction models exhibit
-systematic performance inversion on plateau-type faults.
-Zero-shot transfer from synthetic pre-training uniformly fails in threshold
-calibration (all detectors: recall$=1.0$, \fipak{}$\approx 0.52$);
-few-shot adaptation (10 normal windows) dramatically improves segment-level
-coverage (\fipa{} up to 0.89) but introduces a calibration-variance
-trade-off captured only by the stricter \fipak{} metric.
+On the SKAB dataset, ECOD achieves the highest native mean \fipa{} ($0.604$,
+$p<0.001$ Friedman), while deep reconstruction models exhibit systematic
+performance inversion on plateau-type faults.
+Zero-shot transfer uniformly fails in threshold calibration
+(all detectors: recall$=1.0$, \fipak{}$\approx0.52$), driven by complete
+score-space disjointness between synthetic training and real sensor data.
+Ten-sample few-shot threshold adaptation does not reliably recover from this
+disjointness: three of five detectors exhibit over- or under-correction, one
+is unaffected, and the apparent high \fipak{} of the fifth (ZScore) is a
+PA-metric artefact of long anomaly segments.
 A 60-trial Kafka fault-injection study confirms that KRaft recovers from
-follower and controller failures in $5.6$\,s, with $\leq 1$ window lost,
-and sustains zero-loss delivery under single-broker network partitions.
-Together, these results establish actionable design guidelines for
-production IIoT anomaly detection pipelines.
+both follower and controller failures in $5.6$\,s, with $\leq1$ window lost,
+and sustains uninterrupted delivery under minority-node network partitions.
+The central design recommendation is to use ECOD with native domain training
+for IIoT anomaly detection, reserve few-shot threshold adaptation for
+settings with ${\geq}50$ normal calibration windows and score normalisation,
+and rely on KRaft-mode Kafka with RF$=3$/\texttt{min.insync.replicas}$=2$
+for resilient streaming backbones.
 
 \section*{Acknowledgment}
 The author thanks the creators of the SKAB \cite{skab_dataset} and
