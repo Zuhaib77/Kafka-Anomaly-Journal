@@ -95,13 +95,18 @@ def _load_dataset(dataset_name: str, window_sec: int):
         X_train_normal, X_val_normal, X_test, y_test = load_pump_for_training(
             window_sec=window_sec
         )
+    elif dataset_name == "metropt":
+        from data.metropt.loader import load_metropt_for_training  # type: ignore[import]
+        X_train_normal, X_val_normal, X_test, y_test = load_metropt_for_training(
+            window_sec=window_sec
+        )
     elif dataset_name == "synthetic":
         from data.synthetic.loader import load_synthetic_for_training  # type: ignore[import]
         X_train_normal, X_val_normal, X_test, y_test = load_synthetic_for_training(
             window_sec=window_sec
         )
     else:
-        raise ValueError(f"Unknown dataset '{dataset_name}'. Choose: skab, pump, synthetic")
+        raise ValueError(f"Unknown dataset '{dataset_name}'. Choose: skab, metropt, pump, synthetic")
 
     if y_test is None:
         raise RuntimeError(f"Dataset '{dataset_name}' has no labels — cannot compute F1.")
@@ -302,7 +307,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--dataset",
         required=True,
-        choices=["skab", "pump", "synthetic"],
+        choices=["skab", "metropt", "pump", "synthetic"],
         help="Dataset to train on.",
     )
     parser.add_argument(
