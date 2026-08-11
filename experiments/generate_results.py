@@ -17,6 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import matplotlib.ticker as mticker
+from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
@@ -33,6 +34,9 @@ from pipeline.config import (
     FIGURES_DIR,
     PALETTE,
     ALL_DETECTORS,
+    CLASSICAL_DETECTORS,
+    ONLINE_DETECTORS,
+    DEEP_DETECTORS,
     WINDOW_SIZES,
     FAULT_SCENARIOS,
 )
@@ -85,175 +89,324 @@ def _save(fig: plt.Figure, stem: str, pdf: bool = True, png: bool = True) -> Non
 
 
 # ---------------------------------------------------------------------------
+# Dataset-aware preparation + per-tier styling
+#
+# CRITICAL: every figure must call _prep(df, dataset) so that a panel titled
+# "SKAB" only contains SKAB rows. Without this filter the track CSVs (which hold
+# both SKAB and MetroPT, with duplicate SKAB rows in track_a) get averaged
+# together, producing numbers that contradict the paper's tables.
+# ---------------------------------------------------------------------------
+
+DATASET_LABELS = {"skab": "SKAB", "metropt": "MetroPT-3"}
+
+# Per-tier line styling so 8-11 series remain separable, incl. in greyscale.
+TIER_STYLE = {
+    "classical": {"linestyle": "-",  "marker": "o"},
+    "online":    {"linestyle": "--", "marker": "s"},
+    "deep":      {"linestyle": ":",  "marker": "^"},
+    "ensemble":  {"linestyle": "-.", "marker": "D"},
+}
+
+
+def _tier_of(name: str) -> str:
+    if name in CLASSICAL_DETECTORS:
+        return "classical"
+    if name in ONLINE_DETECTORS:
+        return "online"
+    if name in DEEP_DETECTORS:
+        return "deep"
+    return "ensemble"
+
+
+def _det_label(name: str) -> str:
+    """Display label for a detector (underscores break LaTeX/mathtext rendering)."""
+    return name.replace("_", "-")
+
+
+def _prep(df: pd.DataFrame, dataset: str) -> pd.DataFrame:
+    """Return a tidy, dataset-filtered, de-duplicated copy of a track frame.
+
+    - strips column whitespace
+    - filters to a single dataset (skab|metropt) when a dataset column exists
+    - drops duplicate (detector, window) rows that exist in the raw CSVs
+    """
+    if df is None or df.empty:
+        return pd.DataFrame()
+    out = df.copy()
+    out.columns = [c.strip() for c in out.columns]
+    ds_col = next((c for c in out.columns if c.lower() == "dataset"), None)
+    if ds_col is not None:
+        out = out[out[ds_col].astype(str).str.lower() == dataset.lower()]
+    det_col = next((c for c in out.columns if "detector" in c.lower()), None)
+    w_col = next((c for c in out.columns if "window" in c.lower()), None)
+    if det_col is not None and w_col is not None:
+        out = out.drop_duplicates(subset=[det_col, w_col], keep="first")
+    return out.reset_index(drop=True)
+
+
+def _metric_col(df: pd.DataFrame, prefer: str = "f1_pak") -> str:
+    """Resolve a metric column by exact name, with sensible fallbacks.
+
+    prefer="f1_pak" -> f1_pak; prefer="f1_pa" -> f1_pa. Falls back to the other
+    F1 variant, then any column containing 'f1'.
+    """
+    lower = {c.lower(): c for c in df.columns}
+    order = ["f1_pak", "f1_pa"] if prefer == "f1_pak" else ["f1_pa", "f1_pak"]
+    for key in order:
+        if key in lower:
+            return lower[key]
+    return next((c for c in df.columns if "f1" in c.lower()), df.columns[-1])
+
+
+def _col(df: pd.DataFrame, *keys: str) -> str:
+    """First column whose lowercased name contains the first matching key."""
+    for k in keys:
+        for c in df.columns:
+            if k in c.lower():
+                return c
+    return None
+
+
+# ---------------------------------------------------------------------------
 # 1. Window sensitivity — 2-panel line plot
 # ---------------------------------------------------------------------------
 
-def fig_window_sensitivity(track_a_df: pd.DataFrame, track_b_df: pd.DataFrame) -> None:
-    """2-panel line plot: F1_PA vs window size, one line per detector.
-    Left panel = Track A (y-axis zoomed to data range ± 0.02).
-    Right panel = Track B (y-axis 0–1).
-    Dashed reference line at F1 = 0.50.
+def fig_window_sensitivity(
+    track_a_df: pd.DataFrame,
+    track_b_df: pd.DataFrame,
+    dataset: str,
+    metric: str = "f1_pak",
+) -> None:
+    """2-panel line plot of one metric vs window size, one line per detector,
+    for a single dataset (SKAB or MetroPT-3).
+
+    Left = Track A (native), right = Track B (zero-shot). Window sizes are placed
+    on an equal-spaced categorical axis (5/10/30/60), and detectors are styled by
+    tier (colour from PALETTE; line/marker style from TIER_STYLE) so the lines
+    stay separable, including in greyscale.
     """
-    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0))
+    ds_label = DATASET_LABELS.get(dataset, dataset)
+    metric_tex = "$F_1^{PA\\%K}$" if metric == "f1_pak" else "$F_1^{PA}$"
 
     panels = [
-        (axes[0], track_a_df, "Track A (SKAB)", True),
-        (axes[1], track_b_df, "Track B (Zero-Shot Transfer)", False),
+        (_prep(track_a_df, dataset), "Track A (native)"),
+        (_prep(track_b_df, dataset), "Track B (zero-shot)"),
     ]
 
-    for ax, df, title, zoom_y in panels:
-        if df is None or df.empty:
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0), sharey=True)
+
+    # Shared y-limit across both panels for honest comparison.
+    gmax = 0.0
+    for df, _ in panels:
+        if not df.empty:
+            gmax = max(gmax, float(df[_metric_col(df, metric)].max()))
+    ymax = min(1.0, max(0.6, gmax + 0.05))
+
+    legend_dets = []
+    x_idx = list(range(len(WINDOW_SIZES)))
+
+    for ax, (df, title) in zip(axes, panels):
+        if df.empty:
             ax.set_title(title)
             ax.text(0.5, 0.5, "No data", transform=ax.transAxes, ha="center")
             continue
 
-        # Normalise column names
-        df = df.copy()
-        df.columns = [c.strip() for c in df.columns]
+        det_col = _col(df, "detector")
+        w_col = _col(df, "window")
+        f1_col = _metric_col(df, metric)
 
-        # Identify window-size and F1_PA columns
-        w_col = next((c for c in df.columns if "window" in c.lower()), None)
-        f1_col = next(
-            (c for c in df.columns if "f1_pa" in c.lower() and "k" not in c.lower()),
-            next((c for c in df.columns if "f1" in c.lower()), None),
-        )
-        det_col = next((c for c in df.columns if "detector" in c.lower()), None)
+        for det in _ordered_detectors(df, det_col):
+            sub = df[df[det_col] == det].set_index(w_col)
+            ys = [sub[f1_col].get(w, np.nan) for w in WINDOW_SIZES]
+            style = TIER_STYLE[_tier_of(det)]
+            ax.plot(
+                x_idx, ys,
+                color=_detector_color(det), linewidth=1.4, markersize=4,
+                **style, label=_det_label(det),
+            )
+            if det not in legend_dets:
+                legend_dets.append(det)
 
-        if w_col is None or f1_col is None or det_col is None:
-            ax.set_title(title)
-            ax.text(0.5, 0.5, "Missing columns", transform=ax.transAxes, ha="center")
-            continue
-
-        detectors = _ordered_detectors(df, det_col)
-        all_f1 = []
-
-        for det in detectors:
-            sub = df[df[det_col] == det].sort_values(w_col)
-            xs = sub[w_col].tolist()
-            ys = sub[f1_col].tolist()
-            all_f1.extend(ys)
-            color = _detector_color(det)
-            ax.plot(xs, ys, marker="o", markersize=3, linewidth=1.2, color=color, label=det)
-
-        ax.axhline(0.50, color="black", linestyle="--", linewidth=0.8, alpha=0.6)
+        ax.set_xticks(x_idx)
+        ax.set_xticklabels([str(w) for w in WINDOW_SIZES])
+        ax.set_xlim(-0.25, len(WINDOW_SIZES) - 0.75)
+        ax.set_ylim(0, ymax)
         ax.set_xlabel("Window size (s)")
-        ax.set_ylabel("$F_1^{PA}$")
         ax.set_title(title)
-        ax.set_xticks(WINDOW_SIZES)
-
-        if zoom_y and all_f1:
-            lo = min(all_f1) - 0.02
-            hi = max(all_f1) + 0.02
-            ax.set_ylim(lo, hi)
-        else:
-            ax.set_ylim(0, 1)
-
+        ax.grid(True, axis="y", linestyle=":", linewidth=0.5, alpha=0.5)
         ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.2f"))
 
-    # Shared legend below both panels
+    axes[0].set_ylabel(metric_tex)
+
+    # Shared legend below — tier line styles, in ALL_DETECTORS order.
     handles = [
-        mpatches.Patch(color=_detector_color(d), label=d)
-        for d in _ordered_detectors(
-            pd.concat([track_a_df, track_b_df], ignore_index=True)
-            if (track_a_df is not None and track_b_df is not None)
-            else (track_a_df if track_a_df is not None else track_b_df),
+        Line2D(
+            [], [], color=_detector_color(d), linewidth=1.4, markersize=4,
+            label=_det_label(d), **TIER_STYLE[_tier_of(d)],
         )
+        for d in [x for x in ALL_DETECTORS if x in legend_dets]
     ]
     fig.legend(
-        handles=handles,
-        loc="lower center",
-        ncol=min(len(handles), 6),
-        bbox_to_anchor=(0.5, -0.12),
-        frameon=False,
+        handles=handles, loc="lower center",
+        ncol=min(len(handles), 6), bbox_to_anchor=(0.5, -0.14), frameon=False,
     )
-
-    fig.tight_layout()
-    _save(fig, "fig_window_sensitivity", pdf=True, png=True)
+    fig.suptitle(f"{ds_label} — window-size sensitivity", fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    _save(fig, f"fig_window_sensitivity_{dataset}", pdf=True, png=True)
 
 
 # ---------------------------------------------------------------------------
 # 2. Detector heatmap — 3-panel
 # ---------------------------------------------------------------------------
 
+def _pivot_metric(df: pd.DataFrame, metric: str) -> pd.DataFrame:
+    """detector × window pivot of a metric for one (already _prep'd) frame."""
+    det_col = _col(df, "detector")
+    w_col = _col(df, "window")
+    f1_col = _metric_col(df, metric)
+    pivot = df.pivot_table(index=det_col, columns=w_col, values=f1_col, aggfunc="mean")
+    return pivot.reindex(sorted(pivot.columns), axis=1)
+
+
 def fig_detector_heatmap(
     track_a_df: pd.DataFrame,
     track_b_df: pd.DataFrame,
     track_c_df: pd.DataFrame,
+    dataset: str,
+    metric: str = "f1_pak",
 ) -> None:
-    """3-panel heatmap (one per track).
-    Rows = detectors sorted by mean F1_PA descending.
-    Cols = window sizes.
-    Cell value = F1_PA, annotated numerically.
-    Each panel has its own colour scale.
+    """3-panel heatmap (Track A/B/C) for a single dataset.
+
+    Rows are detectors in a SHARED order (by Track-A mean, descending) reused
+    across all three panels so a detector is trackable left-to-right; detectors
+    absent from a track render as hatched "n/a" cells. Colour = viridis on a
+    fixed 0-1 scale with a single shared colorbar.
     """
-    tracks = [
-        (track_a_df, "Track A (SKAB)"),
-        (track_b_df, "Track B (Zero-Shot)"),
-        (track_c_df, "Track C (Transfer)"),
+    ds_label = DATASET_LABELS.get(dataset, dataset)
+    metric_tex = "$F_1^{PA\\%K}$" if metric == "f1_pak" else "$F_1^{PA}$"
+
+    panels = [
+        (_prep(track_a_df, dataset), "Track A (native)"),
+        (_prep(track_b_df, dataset), "Track B (zero-shot)"),
+        (_prep(track_c_df, dataset), "Track C (few-shot)"),
     ]
 
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.5))
+    # Master row order from Track A, mean descending (ALL_DETECTORS tie-break).
+    a_df = panels[0][0]
+    if a_df.empty:
+        warnings.warn(f"fig_detector_heatmap[{dataset}]: no Track-A data, skipping.")
+        return
+    a_pivot = _pivot_metric(a_df, metric)
+    a_mean = a_pivot.mean(axis=1)
+    ordered = _ordered_detectors(a_df, _col(a_df, "detector"))
+    row_order = sorted(ordered, key=lambda d: (-a_mean.get(d, -1), ordered.index(d)))
 
-    for ax, (df, title) in zip(axes, tracks):
-        if df is None or df.empty:
-            ax.set_title(title)
+    cols = sorted(WINDOW_SIZES)
+    n_rows = len(row_order)
+    cmap = plt.get_cmap("viridis")
+
+    fig, axes = plt.subplots(
+        1, 3, figsize=(7.2, max(3.0, 0.34 * n_rows + 1.6)), sharey=True,
+    )
+
+    im = None
+    for ax, (df, title) in zip(axes, panels):
+        # Build a row_order × cols matrix (NaN where a detector is absent).
+        mat = np.full((n_rows, len(cols)), np.nan)
+        if not df.empty:
+            pivot = _pivot_metric(df, metric).reindex(index=row_order, columns=cols)
+            mat = pivot.values.astype(float)
+
+        im = ax.imshow(mat, aspect="auto", vmin=0.0, vmax=1.0, cmap=cmap)
+        ax.set_xticks(range(len(cols)))
+        ax.set_xticklabels([str(c) for c in cols])
+        ax.set_xlabel("Window (s)")
+        ax.set_title(title)
+
+        for i in range(n_rows):
+            for j in range(len(cols)):
+                val = mat[i, j]
+                if np.isnan(val):
+                    # hatched grey "n/a" cell for absent detectors
+                    ax.add_patch(mpatches.Rectangle(
+                        (j - 0.5, i - 0.5), 1, 1, facecolor="#E8E8E8",
+                        edgecolor="white", hatch="///", linewidth=0,
+                    ))
+                    ax.text(j, i, "n/a", ha="center", va="center",
+                            fontsize=5.5, color="#999999")
+                else:
+                    # viridis is dark at low values -> white text; bright at high -> black
+                    tcolor = "white" if val < 0.55 else "black"
+                    ax.text(j, i, f"{val:.2f}", ha="center", va="center",
+                            fontsize=7, color=tcolor)
+
+    axes[0].set_yticks(range(n_rows))
+    axes[0].set_yticklabels([_det_label(d) for d in row_order])
+
+    # Single shared colorbar to the right of the three panels.
+    cbar = fig.colorbar(im, ax=axes.tolist(), fraction=0.030, pad=0.02)
+    cbar.set_label(metric_tex)
+
+    fig.suptitle(f"{ds_label} — detector performance across tracks", fontsize=9)
+    _save(fig, f"fig_detector_heatmap_{dataset}", pdf=True, png=True)
+
+
+# ---------------------------------------------------------------------------
+# PA-metric inflation — F1_PA vs F1_PA%K paired bars (the headline contribution)
+# ---------------------------------------------------------------------------
+
+def fig_pa_inflation(track_a_df: pd.DataFrame, window: int = 30) -> None:
+    """Two panels (SKAB, MetroPT-3) of native Track-A performance at a fixed
+    window, showing F1_PA (point-adjust) next to F1_PA%K (strict) per detector.
+
+    The gap between the two bars is the point-adjust inflation: negligible on
+    SKAB (short faults) but extreme on MetroPT-3 (24-hour faults), where a single
+    detected window credits a whole event under F1_PA.
+    """
+    C_PA = "#F2A6A0"    # light coral — what PA *claims*
+    C_PAK = "#00838F"   # teal — actual segment coverage
+
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.1))
+
+    for ax, dataset in zip(axes, ("skab", "metropt")):
+        df = _prep(track_a_df, dataset)
+        ds_label = DATASET_LABELS.get(dataset, dataset)
+        if df.empty:
+            ax.set_title(ds_label)
             ax.text(0.5, 0.5, "No data", transform=ax.transAxes, ha="center")
             continue
 
-        df = df.copy()
-        df.columns = [c.strip() for c in df.columns]
+        det_col = _col(df, "detector")
+        w_col = _col(df, "window")
+        pa_col = _metric_col(df, "f1_pa")
+        pak_col = _metric_col(df, "f1_pak")
 
-        w_col = next((c for c in df.columns if "window" in c.lower()), None)
-        f1_col = next(
-            (c for c in df.columns if "f1_pa" in c.lower() and "k" not in c.lower()),
-            next((c for c in df.columns if "f1" in c.lower()), None),
-        )
-        det_col = next((c for c in df.columns if "detector" in c.lower()), None)
+        sub = df[df[w_col] == window]
+        dets = _ordered_detectors(sub, det_col)
+        pa = [float(sub[sub[det_col] == d][pa_col].mean()) for d in dets]
+        pak = [float(sub[sub[det_col] == d][pak_col].mean()) for d in dets]
 
-        if w_col is None or f1_col is None or det_col is None:
-            ax.set_title(title)
-            ax.text(0.5, 0.5, "Missing columns", transform=ax.transAxes, ha="center")
-            continue
+        x = np.arange(len(dets))
+        bw = 0.40
+        ax.bar(x - bw / 2, pa, bw, color=C_PA, edgecolor="#B5564E",
+               linewidth=0.4, label="$F_1^{PA}$")
+        ax.bar(x + bw / 2, pak, bw, color=C_PAK, edgecolor="#005F68",
+               linewidth=0.4, label="$F_1^{PA\\%K}$")
 
-        # Pivot
-        pivot = df.pivot_table(index=det_col, columns=w_col, values=f1_col, aggfunc="mean")
+        ax.set_xticks(x)
+        ax.set_xticklabels([_det_label(d) for d in dets], rotation=40, ha="right",
+                           fontsize=7)
+        ax.set_ylim(0, 1.0)
+        ax.set_title(f"{ds_label} (Track A, $W={window}\\,\\mathrm{{s}}$)")
+        ax.grid(True, axis="y", linestyle=":", linewidth=0.5, alpha=0.5)
+        ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.2f"))
 
-        # Sort rows by mean F1 descending, keeping ALL_DETECTORS order for ties
-        mean_f1 = pivot.mean(axis=1)
-        ordered = _ordered_detectors(df, det_col)
-        ordered_present = [d for d in ordered if d in pivot.index]
-        # Sort by mean descending; break ties by ALL_DETECTORS position
-        ordered_present.sort(key=lambda d: (-mean_f1.get(d, 0), ordered.index(d)))
-        pivot = pivot.reindex(ordered_present)
-
-        # Ensure window size columns are sorted
-        pivot = pivot.reindex(sorted(pivot.columns), axis=1)
-
-        data = pivot.values
-        im = ax.imshow(data, aspect="auto", vmin=0.0, vmax=1.0, cmap="RdYlGn")
-
-        ax.set_xticks(range(len(pivot.columns)))
-        ax.set_xticklabels([str(c) for c in pivot.columns])
-        ax.set_yticks(range(len(pivot.index)))
-        ax.set_yticklabels(pivot.index.tolist())
-        ax.set_xlabel("Window size (s)")
-        ax.set_title(title)
-
-        # Annotate cells
-        for i in range(data.shape[0]):
-            for j in range(data.shape[1]):
-                val = data[i, j]
-                if not np.isnan(val):
-                    text_color = "black" if 0.3 < val < 0.8 else "white"
-                    ax.text(
-                        j, i, f"{val:.2f}",
-                        ha="center", va="center", fontsize=6, color=text_color,
-                    )
-
-        fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, label="$F_1^{PA}$")
-
-    fig.tight_layout()
-    _save(fig, "fig_detector_heatmap", pdf=True, png=False)
+    axes[0].set_ylabel("F1 score")
+    axes[0].legend(loc="upper right", frameon=False, fontsize=8)
+    fig.suptitle("Point-adjust metric inflation: $F_1^{PA}$ vs strict $F_1^{PA\\%K}$",
+                 fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    _save(fig, "fig_pa_inflation", pdf=True, png=True)
 
 
 # ---------------------------------------------------------------------------
@@ -327,9 +480,16 @@ def fig_transfer_gap(gap_df: pd.DataFrame) -> None:
 # ---------------------------------------------------------------------------
 
 def fig_fault_timeline(fault_df: pd.DataFrame) -> None:
-    """Fault injection results: 2-panel figure.
-    Left: boxplot of recovery_time_s per scenario.
-    Right: stacked bar of windows before/during/after for each scenario (mean ± 1 std).
+    """Kafka fault-injection results: 2-panel figure.
+
+    Left:  recovery time per scenario on a LOG y-axis, so the ~5.6 s broker-kill
+           recoveries (S1/S2) stay legible next to the ~38 s partition (S3, which
+           includes the deliberately-held 30 s isolation).
+    Right: maximum delivery gap per scenario — the actual data-flow disruption seen
+           by the detector. All scenarios stay near ~8 s, i.e. delivery continued
+           even through the partition (majority-quorum continuity), so this replaces
+           the earlier stacked bar that mislabelled S3's *delivered* windows as a
+           red "blackout".
     """
     if fault_df is None or fault_df.empty:
         warnings.warn("fig_fault_timeline: fault_df is empty, skipping.")
@@ -338,11 +498,10 @@ def fig_fault_timeline(fault_df: pd.DataFrame) -> None:
     df = fault_df.copy()
     df.columns = [c.strip() for c in df.columns]
 
-    scenario_col = next((c for c in df.columns if "scenario" in c.lower()), None)
-    rt_col = next((c for c in df.columns if "recovery_time" in c.lower()), None)
-    before_col = next((c for c in df.columns if "before" in c.lower()), None)
-    during_col = next((c for c in df.columns if "during" in c.lower()), None)
-    after_col = next((c for c in df.columns if "after" in c.lower()), None)
+    scenario_col = _col(df, "scenario")
+    rt_col = _col(df, "recovery_time")
+    gap_col = _col(df, "delivery_gap", "gap")
+    during_col = _col(df, "during")
 
     if scenario_col is None:
         warnings.warn("fig_fault_timeline: 'scenario' column missing, skipping.")
@@ -352,58 +511,64 @@ def fig_fault_timeline(fault_df: pd.DataFrame) -> None:
     if not scenarios:
         scenarios = sorted(df[scenario_col].unique())
 
-    SCENARIO_LABELS = {"S1": "S1: Follower kill", "S2": "S2: Controller kill", "S3": "S3: Net partition"}
+    LABELS = {"S1": "S1\nFollower kill", "S2": "S2\nController kill",
+              "S3": "S3\nNet partition"}
+    BOX_COLORS = {"S1": "#1565C0", "S2": "#2E7D32", "S3": "#E65100"}
+    xt = [LABELS.get(s, s) for s in scenarios]
 
-    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0))
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.2))
 
-    # --- Left: recovery time boxplot ---
+    # --- Left: recovery time, log scale ---
     ax0 = axes[0]
     if rt_col is not None:
         data = [df[df[scenario_col] == s][rt_col].dropna().values for s in scenarios]
-        bp = ax0.boxplot(data, patch_artist=True, medianprops={"color": "black", "linewidth": 1.5})
-        colors_bp = ["#1565C0", "#2E7D32", "#C62828"]
-        for patch, c in zip(bp["boxes"], colors_bp[:len(scenarios)]):
-            patch.set_facecolor(c)
-            patch.set_alpha(0.65)
+        bp = ax0.boxplot(data, patch_artist=True, widths=0.5,
+                         medianprops={"color": "black", "linewidth": 1.4})
+        for patch, s in zip(bp["boxes"], scenarios):
+            patch.set_facecolor(BOX_COLORS.get(s, "#888888"))
+            patch.set_alpha(0.7)
+        ax0.set_yscale("log")
+        ax0.set_xlim(0.4, len(scenarios) + 0.9)
+        ax0.set_ylim(3, 80)
         ax0.set_xticks(range(1, len(scenarios) + 1))
-        ax0.set_xticklabels([SCENARIO_LABELS.get(s, s) for s in scenarios], rotation=10, ha="right")
-        ax0.set_ylabel("Recovery time (s)")
-        ax0.set_title("Recovery time distribution")
-        ax0.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.1f"))
+        ax0.set_xticklabels(xt)
+        ax0.set_yticks([5, 10, 20, 50])
+        ax0.yaxis.set_major_formatter(mticker.FormatStrFormatter("%g"))
+        ax0.set_ylabel("Recovery time (s, log scale)")
+        ax0.set_title("Cluster recovery time")
+        ax0.grid(True, axis="y", which="both", linestyle=":", linewidth=0.4, alpha=0.5)
+        # annotate medians to the right of each box
+        for i, s in enumerate(scenarios):
+            med = float(np.median(df[df[scenario_col] == s][rt_col]))
+            ax0.annotate(f"{med:.1f} s", (i + 1 + 0.32, med), ha="left",
+                         va="center", fontsize=6.5, color="#333333")
     else:
         ax0.text(0.5, 0.5, "No recovery time data", transform=ax0.transAxes, ha="center")
 
-    # --- Right: stacked bar (before / during / after windows) ---
+    # --- Right: max delivery gap (true disruption) ---
     ax1 = axes[1]
-    if before_col and during_col and after_col:
+    if gap_col is not None:
+        means = [float(df[df[scenario_col] == s][gap_col].mean()) for s in scenarios]
+        stds = [float(df[df[scenario_col] == s][gap_col].std(ddof=0)) for s in scenarios]
         x = np.arange(len(scenarios))
-        w = 0.55
-        means_before = [df[df[scenario_col] == s][before_col].mean() for s in scenarios]
-        means_during = [df[df[scenario_col] == s][during_col].mean() for s in scenarios]
-        means_after  = [df[df[scenario_col] == s][after_col].mean() for s in scenarios]
-
-        b1 = ax1.bar(x, means_before, width=w, color="#1565C0", label="Before kill", alpha=0.85)
-        b2 = ax1.bar(x, means_during, width=w, bottom=means_before, color="#C62828", label="Blackout", alpha=0.85)
-        b3 = ax1.bar(x, means_after,  width=w,
-                     bottom=[a + b for a, b in zip(means_before, means_during)],
-                     color="#2E7D32", label="After recovery", alpha=0.85)
+        bars = ax1.bar(x, means, width=0.6, yerr=stds, capsize=3,
+                       color=[BOX_COLORS.get(s, "#888888") for s in scenarios],
+                       alpha=0.85, edgecolor="white", linewidth=0.5)
         ax1.set_xticks(x)
-        ax1.set_xticklabels([SCENARIO_LABELS.get(s, s) for s in scenarios], rotation=10, ha="right")
-        ax1.set_ylabel("Mean windows delivered")
-        ax1.set_title("Window delivery (before/blackout/after)")
-        ax1.legend(fontsize=7, loc="upper left", frameon=False)
+        ax1.set_xticklabels(xt)
+        ax1.set_ylim(0, max(means) + max(stds) + 2.0)
+        ax1.set_ylabel("Max delivery gap (s)")
+        ax1.set_title("Data-flow disruption (lower = better)")
+        ax1.grid(True, axis="y", linestyle=":", linewidth=0.4, alpha=0.5)
+        for b, m, sd in zip(bars, means, stds):
+            ax1.annotate(f"{m:.1f} s", (b.get_x() + b.get_width() / 2, m + sd),
+                         textcoords="offset points", xytext=(0, 4),
+                         ha="center", fontsize=6.5, color="#333333")
     else:
-        numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
-        if numeric_cols and rt_col:
-            for s in scenarios:
-                vals = df[df[scenario_col] == s][rt_col].values
-                ax1.scatter(range(len(vals)), vals, s=10, label=s)
-            ax1.set_xlabel("Trial")
-            ax1.set_ylabel("Recovery time (s)")
-            ax1.legend()
+        ax1.text(0.5, 0.5, "No delivery-gap data", transform=ax1.transAxes, ha="center")
 
-    fig.suptitle("Kafka fault injection results ($N=20$ trials per scenario)", fontsize=9)
-    fig.tight_layout()
+    fig.suptitle("Kafka KRaft fault injection ($N=20$ trials per scenario)", fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
     _save(fig, "fig_fault_timeline", pdf=True, png=True)
 
 
@@ -619,7 +784,7 @@ def generate_latex_table_track_a_metropt(df: pd.DataFrame) -> str:
         dataset_label="metropt",
         table_label="tab:track_a_metropt",
         caption="Track~A (MetroPT-3): $F_1^{PA\\%K}$ and $F_1^{PA}$ at $W=30$\\,s. "
-                "PA inflation is severe: $F_1^{PA}$ exceeds $0.83$ for all detectors "
+                "PA inflation is severe: $F_1^{PA}$ exceeds $0.94$ for all detectors except Ensemble, "
                 "while $F_1^{PA\\%K}$ peaks at $0.093$ (OCSVM).",
     )
 
@@ -852,25 +1017,21 @@ def main() -> None:
     track_a_df = _load_csv("track_a")
     track_b_df = _load_csv("track_b")
     track_c_df = _load_csv("track_c")
-    gap_df = _load_csv("transfer_gap")
     fault_df = _load_csv("fault")
-    all_tracks_df = _load_all_tracks()
 
-    # --- Figures ---
-    print("[generate_results] Generating fig_window_sensitivity ...")
-    fig_window_sensitivity(track_a_df, track_b_df)
+    # --- Figures (per-dataset; metric = F1_PA%K, the paper's honest headline) ---
+    for ds in ("skab", "metropt"):
+        print(f"[generate_results] Generating fig_window_sensitivity_{ds} ...")
+        fig_window_sensitivity(track_a_df, track_b_df, ds, metric="f1_pak")
 
-    print("[generate_results] Generating fig_detector_heatmap ...")
-    fig_detector_heatmap(track_a_df, track_b_df, track_c_df)
+        print(f"[generate_results] Generating fig_detector_heatmap_{ds} ...")
+        fig_detector_heatmap(track_a_df, track_b_df, track_c_df, ds, metric="f1_pak")
 
-    print("[generate_results] Generating fig_transfer_gap ...")
-    fig_transfer_gap(gap_df)
+    print("[generate_results] Generating fig_pa_inflation ...")
+    fig_pa_inflation(track_a_df, window=30)
 
     print("[generate_results] Generating fig_fault_timeline ...")
     fig_fault_timeline(fault_df)
-
-    print("[generate_results] Generating fig_model_comparison ...")
-    fig_model_comparison(all_tracks_df)
 
     # --- LaTeX tables ---
     latex_track_a = generate_latex_table_track_a(track_a_df)

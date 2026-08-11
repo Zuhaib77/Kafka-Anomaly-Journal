@@ -91,7 +91,7 @@ def point_adjust(
     for start, end in segments:
         seg_pred = y_pred[start : end + 1]
         detected_fraction = seg_pred.sum() / len(seg_pred)
-        if detected_fraction > k_pct or (k_pct == 0.0 and detected_fraction > 0.0):
+        if detected_fraction >= k_pct or (k_pct == 0.0 and detected_fraction > 0.0):
             y_pred[start : end + 1] = 1
     return y_pred
 

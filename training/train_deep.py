@@ -106,9 +106,12 @@ def _load_dataset(
     elif dataset_name == "pump":
         from data.pump_sensor.loader import load_pump_for_training  # type: ignore[import]
         return load_pump_for_training(window_sec=window_sec)
+    elif dataset_name == "metropt":
+        from data.metropt.loader import load_metropt_for_training  # type: ignore[import]
+        return load_metropt_for_training(window_sec=window_sec)
     else:
         raise ValueError(
-            f"Unknown dataset '{dataset_name}'. Choose from: skab, pump"
+            f"Unknown dataset '{dataset_name}'. Choose from: skab, pump, metropt"
         )
 
 
@@ -343,7 +346,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--dataset",
         required=True,
-        choices=["skab", "pump"],
+        choices=["skab", "pump", "metropt"],
         help="Dataset to use for training and evaluation.",
     )
     parser.add_argument(

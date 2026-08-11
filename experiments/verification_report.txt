@@ -1,0 +1,248 @@
+================================================================================
+  PAPER vs DATA VERIFICATION REPORT
+  Generated from: main.tex
+  Data source:    /home/zuhaib/Desktop/Projects_files/DRDO/Kafka_IIOT_Anomaly/kafka-iiot-journal/results/tables
+================================================================================
+
+  PASS: 47  |  FAIL: 11  |  WARN: 0
+  Total checks: 58
+
+--------------------------------------------------------------------------------
+  [FAIL] — 11 items
+--------------------------------------------------------------------------------
+  [FAIL] Abstract: ECOD mean F1_PA on SKAB
+           Paper: 0.604, Data: 0.967677, Δ=0.363677
+           Context: Abstract line: ECOD achieves the highest native mean F1_PA
+
+  [FAIL] Abstract: MetroPT max F1_PAK ≤ 0.093
+           Paper: 0.093, Data: 0.404278, Δ=0.311278
+           Context: Paper claims all native Track A detectors on MetroPT ≤ 0.093
+
+  [FAIL] Sec5.1: Ensemble F1_PAK SKAB W=30
+           Paper: 0.545, Data: 0.521583, Δ=0.023417
+           Context: Track A, SKAB, Ensemble, W=30
+
+  [FAIL] Sec5.1: Friedman chi2 = 31.88
+           Paper: 31.88, Data: 24.651270, Δ=7.228730
+           Context: Statistical tests CSV, friedman_statistic
+
+  [FAIL] Sec5.1: ECOD F1_PA SKAB W=5
+           Paper: 0.684, Data: 0.983268, Δ=0.299268
+           Context: Track A, SKAB, ECOD, W=5 — F1_PA (not PAK)
+
+  [FAIL] Sec5.1: OCSVM mean F1_PA SKAB
+           Paper: 0.539, Data: 0.543945, Δ=0.004945
+           Context: Mean across all windows for OCSVM
+
+  [FAIL] Sec5.1: LSTM_AE F1_PA in deep-model range
+           Data: 0.9943 (paper says 0.27-0.30)
+           Context: Track A, SKAB, deep model
+
+  [FAIL] Sec5.1: AnomalyTransformer F1_PA in deep-model range
+           Data: 0.9943 (paper says 0.27-0.30)
+           Context: Track A, SKAB, deep model
+
+  [FAIL] Sec5.1: TranAD F1_PA in deep-model range
+           Data: 0.9943 (paper says 0.27-0.30)
+           Context: Track A, SKAB, deep model
+
+  [FAIL] Sec5.2: ECOD precision SKAB W=5 Track B
+           Paper: 0.857, Data: 0.837209, Δ=0.019791
+           Context: Track B, SKAB, ECOD, W=5
+
+  [FAIL] Table3: ZScore Track C F1_PAK skab W=5
+           Paper: 0.695, Data: 0.731802, Δ=0.036802
+           Context: Track C summary table
+
+--------------------------------------------------------------------------------
+  [PASS] — 47 items
+--------------------------------------------------------------------------------
+  [PASS] Abstract: Most MetroPT detectors F1_PA ≥ 0.83 at W=5
+           10/11 detectors (91%) have F1_PA >= 0.80
+           Context: Need ≥75% to satisfy 'most'
+
+  [PASS] Abstract: ECOD zero-shot F1_PAK SKAB W=30
+           Paper: 0.537, Data: 0.537369, Δ=0.000369
+           Context: Track B, SKAB, ECOD, W=30
+
+  [PASS] Abstract: ECOD zero-shot F1_PAK MetroPT W=30
+           Paper: 0.817, Data: 0.817297, Δ=0.000297
+           Context: Track B, MetroPT, ECOD, W=30
+
+  [PASS] Abstract: IF few-shot F1_PAK MetroPT W=30
+           Paper: 0.83, Data: 0.829857, Δ=0.000143
+           Context: Track C, MetroPT, IF, W=30
+
+  [PASS] Abstract: S1/S2 recovery mean 5.6s
+           Paper: 5.6, Data: 5.609725, Δ=0.009725
+           Context: Average of S1 and S2 mean recovery times
+
+  [PASS] Abstract: N=20 trials for S1
+           Paper: 20.0, Data: 20.000000, Δ=0.000000
+           Context: Count of fault injection trials for S1
+
+  [PASS] Abstract: N=20 trials for S2
+           Paper: 20.0, Data: 20.000000, Δ=0.000000
+           Context: Count of fault injection trials for S2
+
+  [PASS] Abstract: N=20 trials for S3
+           Paper: 20.0, Data: 20.000000, Δ=0.000000
+           Context: Count of fault injection trials for S3
+
+  [PASS] Abstract: S3 blackout windows mean = 197.7
+           Paper: 197.7, Data: 197.650000, Δ=0.050000
+           Context: S3 network partition window delivery
+
+  [PASS] Sec5.1: OCSVM F1_PAK SKAB W=30
+           Paper: 0.549, Data: 0.548896, Δ=0.000104
+           Context: Track A, SKAB, OCSVM, W=30
+
+  [PASS] Sec5.1: IF F1_PAK SKAB W=30
+           Paper: 0.544, Data: 0.543750, Δ=0.000250
+           Context: Track A, SKAB, IF, W=30
+
+  [PASS] Sec5.1: ZScore F1_PAK SKAB W=30
+           Paper: 0.544, Data: 0.544431, Δ=0.000431
+           Context: Track A, SKAB, ZScore, W=30
+
+  [PASS] Sec5.1: LOF F1_PAK SKAB W=30
+           Paper: 0.538, Data: 0.538366, Δ=0.000366
+           Context: Track A, SKAB, LOF, W=30
+
+  [PASS] Sec5.1: ECOD F1_PAK SKAB W=30
+           Paper: 0.399, Data: 0.399267, Δ=0.000267
+           Context: Track A, SKAB, ECOD, W=30
+
+  [PASS] Sec5.1: ZScore mean F1_PA SKAB
+           Paper: 0.542, Data: 0.541519, Δ=0.000481
+           Context: Mean across all windows for ZScore
+
+  [PASS] Sec5.1: OCSVM F1_PAK MetroPT W=30
+           Paper: 0.093, Data: 0.093333, Δ=0.000333
+           Context: Track A, MetroPT, OCSVM, W=30
+
+  [PASS] Sec5.2: IF recall=1.0 SKAB Track B
+           Paper: 1.0, Data: 1.000000, Δ=0.000000
+           Context: Track B, SKAB, IF — min recall across windows
+
+  [PASS] Sec5.2: LOF recall=1.0 SKAB Track B
+           Paper: 1.0, Data: 1.000000, Δ=0.000000
+           Context: Track B, SKAB, LOF — min recall across windows
+
+  [PASS] Sec5.2: OCSVM recall=1.0 SKAB Track B
+           Paper: 1.0, Data: 1.000000, Δ=0.000000
+           Context: Track B, SKAB, OCSVM — min recall across windows
+
+  [PASS] Sec5.2: ZScore recall=1.0 SKAB Track B
+           Paper: 1.0, Data: 1.000000, Δ=0.000000
+           Context: Track B, SKAB, ZScore — min recall across windows
+
+  [PASS] Sec5.2: ECOD recall SKAB W=5 Track B
+           Paper: 0.028, Data: 0.027533, Δ=0.000467
+           Context: Track B, SKAB, ECOD, W=5
+
+  [PASS] Sec5.2: ECOD F1_PAK SKAB W=5 Track B
+           Paper: 0.137, Data: 0.136122, Δ=0.000878
+           Context: Track B, SKAB, ECOD, W=5
+
+  [PASS] Sec5.2: ECOD recall SKAB W=30 Track B
+           Paper: 0.897, Data: 0.896552, Δ=0.000448
+           Context: Track B, SKAB, ECOD, W=30
+
+  [PASS] Sec5.2: ECOD F1_PAK MetroPT W=30 Track B
+           Paper: 0.817, Data: 0.817297, Δ=0.000297
+           Context: Track B, MetroPT, ECOD, W=30
+
+  [PASS] Table3: IF Track A F1_PAK skab W=5
+           Paper: 0.534, Data: 0.533865, Δ=0.000135
+           Context: Track C summary table
+
+  [PASS] Table3: IF Track B F1_PAK skab W=5
+           Paper: 0.519, Data: 0.518643, Δ=0.000357
+           Context: Track C summary table
+
+  [PASS] Table3: IF Track C F1_PAK skab W=5
+           Paper: 0.156, Data: 0.154402, Δ=0.001598
+           Context: Track C summary table
+
+  [PASS] Table3: LOF Track A F1_PAK skab W=5
+           Paper: 0.538, Data: 0.537734, Δ=0.000266
+           Context: Track C summary table
+
+  [PASS] Table3: LOF Track B F1_PAK skab W=5
+           Paper: 0.519, Data: 0.518643, Δ=0.000357
+           Context: Track C summary table
+
+  [PASS] Table3: LOF Track C F1_PAK skab W=5
+           Paper: 0.026, Data: 0.025754, Δ=0.000246
+           Context: Track C summary table
+
+  [PASS] Table3: OCSVM Track A F1_PAK skab W=5
+           Paper: 0.524, Data: 0.524261, Δ=0.000261
+           Context: Track C summary table
+
+  [PASS] Table3: OCSVM Track B F1_PAK skab W=5
+           Paper: 0.519, Data: 0.518643, Δ=0.000357
+           Context: Track C summary table
+
+  [PASS] Table3: OCSVM Track C F1_PAK skab W=5
+           Paper: 0.519, Data: 0.518643, Δ=0.000357
+           Context: Track C summary table
+
+  [PASS] Table3: ZScore Track A F1_PAK skab W=5
+           Paper: 0.542, Data: 0.542025, Δ=0.000025
+           Context: Track C summary table
+
+  [PASS] Table3: ZScore Track B F1_PAK skab W=5
+           Paper: 0.52, Data: 0.518643, Δ=0.001357
+           Context: Track C summary table
+
+  [PASS] Table3: ECOD Track A F1_PAK skab W=5
+           Paper: 0.469, Data: 0.467989, Δ=0.001011
+           Context: Track C summary table
+
+  [PASS] Table3: ECOD Track B F1_PAK skab W=5
+           Paper: 0.137, Data: 0.136122, Δ=0.000878
+           Context: Track C summary table
+
+  [PASS] Table3: ECOD Track C F1_PAK skab W=5
+           Paper: 0.0, Data: 0.000000, Δ=0.000000
+           Context: Track C summary table
+
+  [PASS] Sec5.3: IF F1_PAK MetroPT W=30 Track C
+           Paper: 0.83, Data: 0.829857, Δ=0.000143
+           Context: Track C, MetroPT, IF, W=30 — best overall result
+
+  [PASS] Sec6: S1 mean recovery
+           Paper: 5.63, Data: 5.632900, Δ=0.002900
+           Context: Fault table, S1
+
+  [PASS] Sec6: S2 mean recovery
+           Paper: 5.59, Data: 5.586550, Δ=0.003450
+           Context: Fault table, S2
+
+  [PASS] Sec6: S3 mean recovery
+           Paper: 38.38, Data: 38.376150, Δ=0.003850
+           Context: Fault table, S3 — includes 30s partition hold
+
+  [PASS] Sec6: S1 P95 recovery
+           Paper: 5.9, Data: 5.896450, Δ=0.003550
+           Context: Fault table, S1 P95
+
+  [PASS] Sec6: detection_continued count S1
+           Paper: 3.0, Data: 3.000000, Δ=0.000000
+           Context: Number of trials where detection continued for S1
+
+  [PASS] Sec6: detection_continued count S2
+           Paper: 1.0, Data: 1.000000, Δ=0.000000
+           Context: Number of trials where detection continued for S2
+
+  [PASS] Sec6: detection_continued count S3
+           Paper: 20.0, Data: 20.000000, Δ=0.000000
+           Context: Number of trials where detection continued for S3
+
+  [PASS] Sec7: ZScore ROC-AUC SKAB Track B W=5
+           Paper: 0.493, Data: 0.492654, Δ=0.000346
+           Context: Discussion: ZScore has no discriminative power
+
+================================================================================

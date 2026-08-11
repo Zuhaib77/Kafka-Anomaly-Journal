@@ -98,7 +98,7 @@ def friedman_test(
     Parameters
     ----------
     results_df:
-        DataFrame with columns [detector, dataset, window_sec, f1_pa].
+        DataFrame with columns [detector, dataset, window_sec, f1_pak].
     alpha:
         Significance threshold.
 
@@ -107,7 +107,7 @@ def friedman_test(
     dict
         Keys: statistic, p_value, reject_h0, df (degrees of freedom), n_blocks.
     """
-    required = {"detector", "dataset", "window_sec", "f1_pa"}
+    required = {"detector", "dataset", "window_sec", "f1_pak"}
     _check_cols(results_df, required, "friedman_test")
 
     # Build block x treatment matrix
@@ -115,7 +115,7 @@ def friedman_test(
     df = results_df.copy()
     df["block"] = df["dataset"].astype(str) + "__" + df["window_sec"].astype(str)
 
-    pivot = df.pivot_table(index="block", columns="detector", values="f1_pa", aggfunc="mean")
+    pivot = df.pivot_table(index="block", columns="detector", values="f1_pak", aggfunc="mean")
     pivot = pivot.dropna()
 
     if pivot.shape[0] < 2:
@@ -146,7 +146,7 @@ def friedman_test(
 
 def pairwise_wilcoxon(
     results_df: pd.DataFrame,
-    control_detector: str = "ECOD",
+    control_detector: str = "ZScore",
     alpha: float = 0.05,
 ) -> pd.DataFrame:
     """Bonferroni-corrected Wilcoxon signed-rank test: each detector vs control.
@@ -154,7 +154,7 @@ def pairwise_wilcoxon(
     Parameters
     ----------
     results_df:
-        DataFrame with columns [detector, dataset, window_sec, f1_pa].
+        DataFrame with columns [detector, dataset, window_sec, f1_pak].
     control_detector:
         Baseline detector name to compare all others against.
     alpha:
@@ -166,7 +166,7 @@ def pairwise_wilcoxon(
         Columns: [detector, statistic, p_value, p_corrected, significant].
         Sorted by p_corrected ascending.
     """
-    required = {"detector", "dataset", "window_sec", "f1_pa"}
+    required = {"detector", "dataset", "window_sec", "f1_pak"}
     _check_cols(results_df, required, "pairwise_wilcoxon")
 
     if control_detector not in results_df["detector"].unique():
@@ -177,7 +177,7 @@ def pairwise_wilcoxon(
 
     key = ["dataset", "window_sec"]
     pivot = results_df.pivot_table(
-        index=key, columns="detector", values="f1_pa", aggfunc="mean"
+        index=key, columns="detector", values="f1_pak", aggfunc="mean"
     )
 
     comparators = [d for d in pivot.columns if d != control_detector]
@@ -271,7 +271,7 @@ def cohens_d(group1: np.ndarray, group2: np.ndarray) -> float:
 def run_full_stats(
     track_a_csv: str | Path,
     output_csv: Optional[str | Path] = None,
-    control_detector: str = "ECOD",
+    control_detector: str = "ZScore",
     alpha: float = 0.05,
     power_target: float = 0.80,
     min_detectable_diff: float = 2.5,
@@ -290,7 +290,7 @@ def run_full_stats(
     Parameters
     ----------
     track_a_csv:
-        Path to Track A results CSV with columns [dataset, detector, window_sec, f1_pa].
+        Path to Track A results CSV with columns [dataset, detector, window_sec, f1_pak].
     output_csv:
         Override save path.  Defaults to results/tables/statistical_tests.csv.
     control_detector:
@@ -309,13 +309,13 @@ def run_full_stats(
         cohens_d_table (DataFrame).
     """
     df = pd.read_csv(track_a_csv)
-    _check_cols(df, {"dataset", "detector", "window_sec", "f1_pa"}, "run_full_stats")
-    df["f1_pa"] = pd.to_numeric(df["f1_pa"], errors="coerce")
+    _check_cols(df, {"dataset", "detector", "window_sec", "f1_pak"}, "run_full_stats")
+    df["f1_pak"] = pd.to_numeric(df["f1_pak"], errors="coerce")
 
     summary: dict = {}
 
     # --- power analysis -----------------------------------------------------
-    observed_std = float(df["f1_pa"].std(ddof=1))
+    observed_std = float(df["f1_pak"].std(ddof=1))
     if _HAS_STATSMODELS and observed_std > 0:
         n_required = power_analysis(
             observed_std=observed_std,
@@ -355,10 +355,10 @@ def run_full_stats(
     # --- Cohen's d ----------------------------------------------------------
     cd_rows = []
     detectors = [d for d in df["detector"].unique() if d != control_detector]
-    control_vals = df.loc[df["detector"] == control_detector, "f1_pa"].dropna().values
+    control_vals = df.loc[df["detector"] == control_detector, "f1_pak"].dropna().values
 
     for det in detectors:
-        det_vals = df.loc[df["detector"] == det, "f1_pa"].dropna().values
+        det_vals = df.loc[df["detector"] == det, "f1_pak"].dropna().values
         d_val = cohens_d(det_vals, control_vals)
         cd_rows.append({"detector": det, "cohens_d": round(d_val, 4) if not np.isnan(d_val) else np.nan})
 
@@ -462,14 +462,14 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--control",
-        default="ECOD",
+        default="ZScore",
         metavar="DETECTOR",
         help="Control detector for pairwise comparisons (default: ECOD)",
     )
     parser.add_argument("--alpha", type=float, default=0.05)
     parser.add_argument("--power", type=float, default=0.80)
     parser.add_argument("--min_diff", type=float, default=2.5,
-                        help="Minimum detectable F1-PA difference in percentage points")
+                        help="Minimum detectable F1-PAK difference in percentage points")
     args = parser.parse_args()
 
     run_full_stats(
