@@ -42,11 +42,11 @@ mpl.rcParams.update({
     "savefig.pad_inches": 0.05,
 })
 
-DETECTOR_ORDER = ["IF", "LOF", "OCSVM", "ZScore", "ECOD", "HST",
+DETECTOR_ORDER = ["IF", "LOF", "OCSVM", "ZScore", "ECOD", "HST", "RRCF",
                    "LSTM_AE", "AnomalyTransformer", "TranAD", "Ensemble"]
 DET_LABELS = {
     "IF": "IF", "LOF": "LOF", "OCSVM": "OCSVM", "ZScore": "ZScore",
-    "ECOD": "ECOD", "HST": "HST", "LSTM_AE": "LSTM-AE",
+    "ECOD": "ECOD", "HST": "HST", "RRCF": "RRCF", "LSTM_AE": "LSTM-AE",
     "AnomalyTransformer": "Anomaly\nTransformer", "TranAD": "TranAD",
     "Ensemble": "Ensemble",
 }
@@ -111,11 +111,11 @@ def main():
     axes[0].set_ylabel(r"$F_1$ score", fontsize=12)
 
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper right",
+    fig.legend(handles, labels, loc="lower center",
                frameon=True, framealpha=0.9, edgecolor="#cccccc",
-               bbox_to_anchor=(0.95, 0.92), fontsize=10)
+               bbox_to_anchor=(0.5, 0.0), ncol=2, fontsize=10)
 
-    plt.subplots_adjust(bottom=0.18, wspace=0.05, top=0.88)
+    plt.subplots_adjust(bottom=0.34, wspace=0.05, top=0.88)
 
     for ext in ("pdf", "png"):
         out = OUT_DIR / f"fig_pa_inflation.{ext}"

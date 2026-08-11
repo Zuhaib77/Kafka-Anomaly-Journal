@@ -47,7 +47,7 @@ mpl.rcParams.update({
 
 WINDOW_SIZES = [5, 10, 30, 60]
 DETECTOR_ORDER = ["ZScore", "LOF", "IF", "OCSVM", "Ensemble",
-                   "ECOD", "AnomalyTransformer", "HST", "LSTM_AE", "TranAD"]
+                   "ECOD", "AnomalyTransformer", "HST", "RRCF", "LSTM_AE", "TranAD"]
 DET_LABELS = {
     "IF": "IF", "LOF": "LOF", "OCSVM": "OCSVM", "ZScore": "ZScore",
     "ECOD": "ECOD", "HST": "HST", "RRCF": "RRCF",

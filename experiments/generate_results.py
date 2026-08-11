@@ -784,7 +784,7 @@ def generate_latex_table_track_a_metropt(df: pd.DataFrame) -> str:
         dataset_label="metropt",
         table_label="tab:track_a_metropt",
         caption="Track~A (MetroPT-3): $F_1^{PA\\%K}$ and $F_1^{PA}$ at $W=30$\\,s. "
-                "PA inflation is severe: $F_1^{PA}$ exceeds $0.94$ for all detectors except Ensemble, "
+                "PA inflation is severe: $F_1^{PA}$ exceeds $0.93$ for all detectors except Ensemble, "
                 "while $F_1^{PA\\%K}$ peaks at $0.093$ (OCSVM).",
     )
 

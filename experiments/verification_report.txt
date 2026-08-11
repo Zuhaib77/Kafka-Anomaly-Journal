@@ -4,59 +4,20 @@
   Data source:    /home/zuhaib/Desktop/Projects_files/DRDO/Kafka_IIOT_Anomaly/kafka-iiot-journal/results/tables
 ================================================================================
 
-  PASS: 47  |  FAIL: 11  |  WARN: 0
-  Total checks: 58
+  PASS: 57  |  FAIL: 0  |  WARN: 0
+  Total checks: 57
 
 --------------------------------------------------------------------------------
-  [FAIL] — 11 items
+  [PASS] — 57 items
 --------------------------------------------------------------------------------
-  [FAIL] Abstract: ECOD mean F1_PA on SKAB
-           Paper: 0.604, Data: 0.967677, Δ=0.363677
+  [PASS] Abstract: ECOD mean F1_PA on SKAB
+           Paper: 0.968, Data: 0.967677, Δ=0.000323
            Context: Abstract line: ECOD achieves the highest native mean F1_PA
 
-  [FAIL] Abstract: MetroPT max F1_PAK ≤ 0.093
-           Paper: 0.093, Data: 0.404278, Δ=0.311278
-           Context: Paper claims all native Track A detectors on MetroPT ≤ 0.093
+  [PASS] Abstract: MetroPT max F1_PAK ≤ 0.093 (excl. Ensemble)
+           Paper: 0.093, Data: 0.093333, Δ=0.000333
+           Context: Paper claims all native Track A detectors on MetroPT ≤ 0.093, except Ensemble
 
-  [FAIL] Sec5.1: Ensemble F1_PAK SKAB W=30
-           Paper: 0.545, Data: 0.521583, Δ=0.023417
-           Context: Track A, SKAB, Ensemble, W=30
-
-  [FAIL] Sec5.1: Friedman chi2 = 31.88
-           Paper: 31.88, Data: 24.651270, Δ=7.228730
-           Context: Statistical tests CSV, friedman_statistic
-
-  [FAIL] Sec5.1: ECOD F1_PA SKAB W=5
-           Paper: 0.684, Data: 0.983268, Δ=0.299268
-           Context: Track A, SKAB, ECOD, W=5 — F1_PA (not PAK)
-
-  [FAIL] Sec5.1: OCSVM mean F1_PA SKAB
-           Paper: 0.539, Data: 0.543945, Δ=0.004945
-           Context: Mean across all windows for OCSVM
-
-  [FAIL] Sec5.1: LSTM_AE F1_PA in deep-model range
-           Data: 0.9943 (paper says 0.27-0.30)
-           Context: Track A, SKAB, deep model
-
-  [FAIL] Sec5.1: AnomalyTransformer F1_PA in deep-model range
-           Data: 0.9943 (paper says 0.27-0.30)
-           Context: Track A, SKAB, deep model
-
-  [FAIL] Sec5.1: TranAD F1_PA in deep-model range
-           Data: 0.9943 (paper says 0.27-0.30)
-           Context: Track A, SKAB, deep model
-
-  [FAIL] Sec5.2: ECOD precision SKAB W=5 Track B
-           Paper: 0.857, Data: 0.837209, Δ=0.019791
-           Context: Track B, SKAB, ECOD, W=5
-
-  [FAIL] Table3: ZScore Track C F1_PAK skab W=5
-           Paper: 0.695, Data: 0.731802, Δ=0.036802
-           Context: Track C summary table
-
---------------------------------------------------------------------------------
-  [PASS] — 47 items
---------------------------------------------------------------------------------
   [PASS] Abstract: Most MetroPT detectors F1_PA ≥ 0.83 at W=5
            10/11 detectors (91%) have F1_PA >= 0.80
            Context: Need ≥75% to satisfy 'most'
@@ -98,24 +59,44 @@
            Context: Track A, SKAB, OCSVM, W=30
 
   [PASS] Sec5.1: IF F1_PAK SKAB W=30
-           Paper: 0.544, Data: 0.543750, Δ=0.000250
+           Paper: 0.5437, Data: 0.543750, Δ=0.000050
            Context: Track A, SKAB, IF, W=30
 
   [PASS] Sec5.1: ZScore F1_PAK SKAB W=30
-           Paper: 0.544, Data: 0.544431, Δ=0.000431
+           Paper: 0.5444, Data: 0.544431, Δ=0.000031
            Context: Track A, SKAB, ZScore, W=30
 
   [PASS] Sec5.1: LOF F1_PAK SKAB W=30
-           Paper: 0.538, Data: 0.538366, Δ=0.000366
+           Paper: 0.5384, Data: 0.538366, Δ=0.000034
            Context: Track A, SKAB, LOF, W=30
+
+  [PASS] Sec5.1: Ensemble F1_PAK SKAB W=30
+           Paper: 0.5216, Data: 0.521583, Δ=0.000017
+           Context: Track A, SKAB, Ensemble, W=30
 
   [PASS] Sec5.1: ECOD F1_PAK SKAB W=30
            Paper: 0.399, Data: 0.399267, Δ=0.000267
            Context: Track A, SKAB, ECOD, W=30
 
-  [PASS] Sec5.1: ZScore mean F1_PA SKAB
-           Paper: 0.542, Data: 0.541519, Δ=0.000481
-           Context: Mean across all windows for ZScore
+  [PASS] Sec5.1: Friedman chi2 = 25.65
+           Paper: 25.65, Data: 25.646924, Δ=0.003076
+           Context: Statistical tests CSV, friedman_statistic
+
+  [PASS] Sec5.1: k=11 detectors in Friedman test
+           Paper: 11.0, Data: 11.000000, Δ=0.000000
+           Context: Number of distinct detectors feeding the Friedman test
+
+  [PASS] Sec5.1: min Cohen's d (TranAD)
+           Paper: -1.26, Data: -1.258500, Δ=0.001500
+           Context: Cohen's d, TranAD vs ZScore control
+
+  [PASS] Sec5.1: max Cohen's d (Ensemble)
+           Paper: 0.88, Data: 0.877300, Δ=0.002700
+           Context: Cohen's d, Ensemble vs ZScore control
+
+  [PASS] Sec4: RRCF present for both datasets x 4 windows
+           Paper: 8.0, Data: 8.000000, Δ=0.000000
+           Context: RRCF must have skab+metropt x {5,10,30,60}s = 8 rows in track_a_results.csv
 
   [PASS] Sec5.1: OCSVM F1_PAK MetroPT W=30
            Paper: 0.093, Data: 0.093333, Δ=0.000333
@@ -139,6 +120,10 @@
 
   [PASS] Sec5.2: ECOD recall SKAB W=5 Track B
            Paper: 0.028, Data: 0.027533, Δ=0.000467
+           Context: Track B, SKAB, ECOD, W=5
+
+  [PASS] Sec5.2: ECOD precision SKAB W=5 Track B
+           Paper: 0.837, Data: 0.837209, Δ=0.000209
            Context: Track B, SKAB, ECOD, W=5
 
   [PASS] Sec5.2: ECOD F1_PAK SKAB W=5 Track B
@@ -197,6 +182,10 @@
            Paper: 0.52, Data: 0.518643, Δ=0.001357
            Context: Track C summary table
 
+  [PASS] Table3: ZScore Track C F1_PAK skab W=5
+           Paper: 0.732, Data: 0.731802, Δ=0.000198
+           Context: Track C summary table
+
   [PASS] Table3: ECOD Track A F1_PAK skab W=5
            Paper: 0.469, Data: 0.467989, Δ=0.001011
            Context: Track C summary table
@@ -212,6 +201,10 @@
   [PASS] Sec5.3: IF F1_PAK MetroPT W=30 Track C
            Paper: 0.83, Data: 0.829857, Δ=0.000143
            Context: Track C, MetroPT, IF, W=30 — best overall result
+
+  [PASS] Sec5.3/Discussion: detectors reaching F1_PAK=1.0 after normalisation (SKAB)
+           Paper claims: ['IF', 'LOF', 'OCSVM', 'ZScore'], Data: ['IF', 'LOF', 'OCSVM', 'ZScore']
+           Context: results/tables/track_c_normalised.csv, f1pak_norm >= 0.99
 
   [PASS] Sec6: S1 mean recovery
            Paper: 5.63, Data: 5.632900, Δ=0.002900
