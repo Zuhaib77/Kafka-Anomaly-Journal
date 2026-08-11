@@ -22,7 +22,7 @@ Start below):
 - **Trained model weights** (`results/models/`, `checkpoints/`) — regenerate with `make train`
 - **Raw datasets** (`data/skab/data/`, `data/metropt/*.csv`, etc.) — see `make data` for download instructions
 - **Result tables and figures** (`results/tables/`, `results/figures/`) — regenerate with `make results`
-- **The paper itself** (`paper/`) — drafted and versioned separately from this code repository
+- **The paper itself** (`paper/`) — drafted and versioned separately from this code repository. `paper/main.tex` and `paper/refs.bib` were tracked in earlier commits by mistake and have since been removed from version control; the manuscript source lives outside this repo.
 
 ## Structure
 
